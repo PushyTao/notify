@@ -9,7 +9,7 @@ import uuid
 from app.config import Settings, environment
 from app.db import Store
 from app.market import MarketService
-from app.security import safe_error
+from app.security import task_error
 from app.service import Service
 
 logger = logging.getLogger('notify.worker')
@@ -38,7 +38,7 @@ class Worker:
             else:
                 self.service.deliver(task,self.integrations.send_email)
         except Exception as exc:
-            error = safe_error(exc)
+            error = task_error(table,exc,time.time())
             logger.warning('%s task %s: %s',table,task['id'],error)
             self.store.fail(table,task,error)
         return True
