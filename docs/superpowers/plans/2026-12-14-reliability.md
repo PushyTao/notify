@@ -1,18 +1,18 @@
-# 长虹 P0 至 P3 Implementation Plan
+# 长虹 P0 至 P3 验收记录
 
-> **For agentic workers:** Use superpowers:subagent-driven-development or superpowers:executing-plans. Steps use checkbox syntax.
+本次改动保留原有单机 Compose 部署和 SQLite 数据，监控独立运行，后台管理沿用会话和 CSRF 校验。设计范围见 [分级方案](../specs/2026-12-14-reliability-design.md)。
 
-**Goal:** 在单机系统上恢复漏采、定位失败并支持日常阅读和维护。
-**Architecture:** 独立监控进程和宿主机运维工具，共享 SQLite 记录状态，后台操作复用 FastAPI 鉴权。
-**Tech Stack:** Python 3.12、SQLite、FastAPI、Jinja、Compose。
-**Spec:** ../specs/2026-12-14-reliability-design.md
+- [x] P0 在 app/monitor.py 中采样并通过 /healthz/monitor 返回无隐私的状态。模拟中断、连续三次失败、发送失败、重启和恢复。分别提交监控和告警。
+- [x] P0 在 scripts/redis_ops.py 验证损坏副本的保护与备份，在 app/dtk_tasks.py 验证超时续查，在 app/replay.py 验证范围边界、重复补抓和投递。
+- [x] P1 在监控中增加到期提醒、健康报告、后台概览。验证空数据和时区边界。处理模型与身份故障切换、备份校验及错误分级。
+- [x] P2 在记录及邮件模板、独立财经分析和报告模块中完成观点汇总、关键词、历史走势、全文筛选和通知偏好。验证跨订阅隔离和无行情的历史记录。
+- [x] P3 在运维脚本和后台增加版本检查、升级回退、资源告警、诊断、日志、用量、审计、导出及备用通知。使用临时数据，避免操作生产实例。
+- [x] 汇总运行 python -m pytest -q 和 node --test，校验 Compose 与升级文档，逐项检查提交范围。
 
-## Global Constraints
-保留已有数据和配置。新增外部调用显式开启。所有步骤先针对失败场景写测试，再实现、验证、按功能中文提交。
+## 2026 年 12 月 14 日本地验证
 
-- [ ] P0 在 app/monitor.py 中采样并通过 /healthz/monitor 返回无隐私的状态。模拟中断、连续三次失败、发送失败、重启和恢复。分别提交监控和告警。
-- [ ] P0 在 scripts/redis_ops.py 验证损坏副本的保护与备份，在 app/dtk_tasks.py 验证超时续查，在 app/replay.py 验证范围边界、重复补抓和投递。
-- [ ] P1 在监控中增加到期提醒、健康报告、后台概览。验证空数据和时区边界。处理模型与身份故障切换、备份校验及错误分级。
-- [ ] P2 在记录及邮件模板、独立财经分析和报告模块中完成观点汇总、关键词、历史走势、全文筛选和通知偏好。验证跨订阅隔离和无行情的历史记录。
-- [ ] P3 在运维脚本和后台增加版本检查、升级回退、资源告警、诊断、日志、用量、审计、导出及备用通知。使用临时数据，避免操作生产实例。
-- [ ] 汇总运行 python -m pytest -q 和 node --test，校验 Compose 与升级文档，逐项检查提交范围。
+- Python 3.12 全量回归通过 256 项，含 6 个隔离容器场景。Starlette 测试客户端报告一条弃用警告。
+- 前端通过 27 项 Node 测试。额外检查了脚本语法、后台模板重复 ID 和文档相对链接。
+- Docker Compose 的源码、简版、完整版和独立 DTK 共享网络配置均通过解析检查。旧版数据库样例连续初始化两次后原有转写仍在。
+- 在临时项目中演练 Redis 快照读回、AOF 修复、完整备份恢复、应用升级、升级失败回退及数据库结构变化时阻止自动回退。
+- 升级演练使用已有本地镜像和模拟健康接口。未发布新镜像，未验证公网拉取、生产 DTK、真实模型或外部收件渠道。
