@@ -27,9 +27,9 @@ def token_hash(token):
 def safe_error(error):
     # Never store arbitrary provider messages or HTTP URLs: they may contain credentials.
     from httpx import HTTPStatusError, RequestError
-    from app.integrations import IntegrationError
+    from app.integrations import DtkTaskPending, IntegrationError
 
-    if type(error) is IntegrationError:
+    if type(error) in (IntegrationError, DtkTaskPending):
         return str(error)
     if isinstance(error, HTTPStatusError):
         return f'上游服务返回 HTTP {error.response.status_code}，请检查凭据及服务状态'

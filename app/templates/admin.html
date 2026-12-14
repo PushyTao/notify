@@ -149,6 +149,7 @@
         {{ field('base_url', '自部署服务基础地址', 'url') }}
         {{ field('api_key', '自部署服务密钥', 'password', false, 'autocomplete="off"') }}
         {{ field('identity_id', '采集身份 ID（可选）') }}
+        {{ field('dtk_timeout_seconds', 'DTK 单次任务等待时间（秒）', 'number', true, 'min="1" max="300" value="90"') }}
         {{ field('third_party_url', '第三方接口地址', 'url') }}
         {{ field('third_party_api_key', '第三方接口密钥', 'password', false, 'autocomplete="off"') }}
         {{ field('max_pages', '每次检查最多采集页数', 'number', true, 'min="1" max="100" value="20"') }}

@@ -90,7 +90,10 @@ def validate_settings(group, values):
     if group not in DEFAULTS or not values.keys() <= DEFAULTS[group].keys():
         raise ValueError('未知设置字段')
     for key, value in values.items():
-        if key in ('port', 'max_pages'):
+        if key == 'dtk_timeout_seconds':
+            if type(value) is not int or not 1 <= value <= 300:
+                raise ValueError('DTK 任务等待时间必须为 1 至 300 秒的整数')
+        elif key in ('port', 'max_pages'):
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= (65535 if key == 'port' else 100):
                 raise ValueError('端口或最大页数超出范围')
         elif not isinstance(value, str) or len(value) > (32768 if key in SECRETS else 16000):

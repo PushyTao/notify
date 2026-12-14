@@ -31,6 +31,10 @@ class IntegrationError(RuntimeError):
     """A diagnostic safe to persist and display to administrators."""
 
 
+class DtkTaskPending(IntegrationError):
+    """DTK 已接受请求，暂未取得最终结果。"""
+
+
 HTTP_SECONDS = 35
 JSON_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 128 * 1024 * 1024
@@ -187,7 +191,8 @@ def import_cookie(settings):
     return _uuid(data.get('identity_id'), 'DTK 返回的身份 ID')
 
 
-def _dtk_fetch(base, route, params, headers):
+def _dtk_fetch(settings, route, params, headers):
+    base = settings.get('base_url')
     endpoint = _endpoint(base, route, 'DTK 地址')
     status, payload = _json_request('GET', endpoint, 'DTK 采集', dtk=True, headers=headers, params=params)
     data = _dtk_data(payload)
@@ -195,11 +200,10 @@ def _dtk_fetch(base, route, params, headers):
     if status == 202:
         task_id = _uuid(data.get('task_id'), 'DTK 采集任务 ID')
         task_url = _endpoint(base, f'/api/v1/tasks/{task_id}', 'DTK 地址')
-        deadline = monotonic() + 25
-        while monotonic() < deadline:
-            sleep(1)
+        deadline = monotonic() + _seconds(settings.get('dtk_timeout_seconds'), 90)
+        while (remaining := deadline - monotonic()) > 0:
             _, task_result = _json_request('GET', task_url, 'DTK 采集任务', dtk=True, headers=headers,
-                                           timeout=max(1, min(5, deadline - monotonic())))
+                                           timeout=min(5, remaining))
             task = _dtk_data(task_result)
             if task.get('state') == 'done':
                 data, meta = _object(task.get('data')), _object(task.get('result_meta'))
@@ -208,13 +212,14 @@ def _dtk_fetch(base, route, params, headers):
                 code = _object(task.get('error')).get('code')
                 summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
                 raise IntegrationError(summary or 'DTK 采集任务未成功')
+            sleep(max(0, min(1, deadline - monotonic())))
         else:
-            raise IntegrationError('DTK 采集任务处理超时')
+            raise DtkTaskPending('DTK 采集任务等待超时')
     return data, meta
 
 
-def _dtk_page(base, params, headers):
-    data, meta = _dtk_fetch(base, '/api/v1/douyin/user/posts', params, headers)
+def _dtk_page(settings, params, headers):
+    data, meta = _dtk_fetch(settings, '/api/v1/douyin/user/posts', params, headers)
     if meta.get('guest_fallback') is True:
         raise IntegrationError('DTK 返回的访客作品列表可能漏掉更新，请配置有效的抖音登录 Cookie')
     if type(data.get('has_more')) is not bool or (data['has_more'] and not _text(data.get('cursor'))):
@@ -261,7 +266,7 @@ def _provider(author, settings):
 
 
 def _dtk_params(settings):
-    params = {'wait': 20}
+    params = {'wait': 0}
     if settings.get('identity_id'):
         params['identity'] = _uuid(settings['identity_id'], 'DTK 身份 ID')
     return params
@@ -285,7 +290,6 @@ def _scan(author, settings, target=None):
         raise IntegrationError('采集页数上限必须在 1 至 100 之间')
 
     if provider == 'self_hosted':
-        base = settings.get('base_url')
         headers = _credential(settings.get('api_key'), dtk=True)
         params = {'count': 20, **_dtk_params(settings)}
         if source_id.startswith(('https://', 'http://')):
@@ -322,7 +326,7 @@ def _scan(author, settings, target=None):
     for _ in range(max_pages):
         page_params = {**params, **({'cursor': cursor} if cursor is not None else {})}
         if provider == 'self_hosted':
-            rows, next_cursor = _dtk_page(base, page_params, headers)
+            rows, next_cursor = _dtk_page(settings, page_params, headers)
         else:
             _, payload = _json_request('GET', base, '第三方采集', headers=headers, params=page_params)
             if ('next_cursor' not in payload or payload.get('error') is not None
@@ -371,7 +375,7 @@ def refresh_media(video: dict, author: dict, settings: dict) -> str:
     video_id = _text(video.get('video_id'))
     if not video_id:
         raise IntegrationError('刷新媒体需要有效的视频 ID')
-    data, _ = _dtk_fetch(settings.get('base_url'), '/api/v1/douyin/video',
+    data, _ = _dtk_fetch(settings, '/api/v1/douyin/video',
                          {**_dtk_params(settings), 'aweme_id': video_id, 'refresh': 'true'},
                          _credential(settings.get('api_key'), dtk=True))
     if (data.get('content_id') != video_id or data.get('kind') != 'video'
