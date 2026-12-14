@@ -2,6 +2,10 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
+test('所有后台扩展完成注册后才进行首次刷新',()=>{
+  const admin=fs.readFileSync('app/static/admin.js','utf8');
+  assert.match(admin,/addEventListener\("DOMContentLoaded", refresh/);
+});
 test('管理员可以区分队列空闲、待处理与监控中断',async()=>{
   let ready;
   const nodes = {};

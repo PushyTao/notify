@@ -428,4 +428,5 @@ for (const tab of tabs) {
   });
 }
 
-refresh();
+// 等待其余 defer 脚本注册 admin-ready，避免首屏漏读配置。
+document.addEventListener("DOMContentLoaded", refresh, {once:true});
