@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}观点复盘 · 长虹{% endblock %}
+{% block header_actions %}<a class="button compact" href="/">更新记录</a>{% endblock %}
+{% block content %}
+<section class="page-intro feed-intro">
+  <div><h1>观点复盘</h1><p class="muted">按发布时间倒序。方向由 AI 归纳，请对照原文确认。</p></div>
+  <form class="filter-controls" method="get">
+    <select name="author_id" aria-label="博主">
+      <option value="0">全部博主</option>
+      {% for a in authors %}<option value="{{ a.id }}" {% if author_id==a.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}
+    </select>
+    <select name="sector" aria-label="板块">
+      <option value="">全部板块</option>
+      {% for s in sectors %}<option {% if s.sector==sector %}selected{% endif %}>{{ s.sector }}</option>{% endfor %}
+    </select>
+    <button class="button" type="submit">对比</button>
+  </form>
+</section>
+<div class="feed feed-column">
+  {% for row in rows %}
+  <article class="record">
+    <div class="feed-info"><span>{{ row.author_name }} · {{ row.published_at | datetime }}</span>
+      <span>{{ row.sector }} · {% if row.previous and row.previous != row.stance %}{{ row.previous }} → {% endif %}{{ row.stance }}</span>
+    </div>
+    <h2>{{ row.viewpoint }}</h2>
+    {% if row.conditions %}<p>{{ row.conditions }}</p>{% endif %}
+    <p class="muted">原文摘录 · “{{ row.evidence }}”</p>
+    <a href="/records/{{ row.video_id }}">{{ row.title }} · 查看原文与视频</a>
+  </article>
+  {% else %}<p class="empty">暂无符合条件的观点。</p>{% endfor %}
+</div>
+<nav class="pagination">
+  {% if page>1 %}<a class="button" href="?author_id={{ author_id }}&amp;sector={{ sector|urlencode }}&amp;page={{ page-1 }}">上一页</a>{% endif %}
+  {% if more %}<a class="button" href="?author_id={{ author_id }}&amp;sector={{ sector|urlencode }}&amp;page={{ page+1 }}">下一页</a>{% endif %}
+</nav>
+{% endblock %}

@@ -1,0 +1,11 @@
+<section class="panel">
+  <h2>观点复盘</h2>
+  <p class="hint">开启后，系统会用当前总结模型额外分析指定天数内的转写，公开展示经原文核对的摘录和 AI 观点。关闭后保留已有结果。</p>
+  <form id="research-form" method="post">
+    <label class="switch"><input type="checkbox" name="enabled">自动提取观点</label>
+    <label class="form-field">分析最近几天发布的视频<input type="number" name="days" min="1" max="90" value="7" required></label>
+    <button class="button primary" type="submit">保存复盘配置</button>
+  </form>
+  <p class="hint" id="research-error"></p>
+  <a href="/insights">查看观点复盘</a>
+</section>

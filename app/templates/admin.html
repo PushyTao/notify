@@ -9,6 +9,7 @@
 <script src="/static/identities.js?v={{ asset_versions.get('identities.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
 <script src="/static/failover.js?v={{ asset_versions.get('failover.js', 'dev') }}" defer></script>
+<script src="/static/research.js?v={{ asset_versions.get('research.js', 'dev') }}" defer></script>
 <script src="/static/notifications.js?v={{ asset_versions.get('notifications.js', 'dev') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
@@ -154,6 +155,7 @@
 </section>
 
 <section class="admin-content" role="tabpanel" id="settings" aria-labelledby="tab-settings" tabindex="0" hidden>
+  {% include '_research.html' %}
   {% include '_alerts.html' %}
   <section class="panel">
     <h2>视频采集</h2>

@@ -101,6 +101,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
     identities.install(app,store,settings,admin)
     from app import failover
     failover.install(app,store,settings,admin)
+    from app import research
+    research.install(app,store,admin,templates)
     from app import notifications
     notifications.install(app,store,admin)
 

@@ -63,9 +63,12 @@ class Worker:
             self.stop.wait(2)
 
     def run(self):
+        from app import research
         lanes = [threading.Thread(target=self.lane,args=(table,),name=table,daemon=True) for table in ('authors','videos','deliveries')]
         lanes.append(threading.Thread(target=self.lane,args=('replays',),name='replays',daemon=True))
         lanes.append(threading.Thread(target=self.market_lane, name='market', daemon=True))
+        lanes.append(threading.Thread(target=research.run, args=(self.store,self.settings,self.stop),
+                                      name='research', daemon=True))
         for lane in lanes:
             lane.start()
         try:
