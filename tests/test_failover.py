@@ -103,3 +103,67 @@ def test_turning_off_backup_while_primary_runs_stops_external_call(client):
 
     assert process(client, Disabled)['status'] == 'retry'
     assert len(client.get(API).json()['attempts']) == 1
+
+
+@pytest.mark.parametrize('backend', ['mimo', 'api'])
+def test_remote_failure_reuses_audio_and_switches_to_whisper(client, monkeypatch, backend):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import wave
+    from app import integrations
+
+    login(client)
+    state = client.app.state
+    with state.store.connect() as db:
+        db.execute("UPDATE videos SET transcript=''")
+    model_id = 'mimo-v2.5-asr' if backend == 'mimo' else 'whisper-1'
+    state.settings.save('asr', {'backend': backend, 'model': model_id, 'api_key': 'asr-secret',
+                                'language': 'auto', 'base_url': 'https://example.com/v1'})
+    assert client.get(API).json()['whisper']['enabled'] is False
+    assert client.put(API + '/whisper', json={'enabled': True, 'model': 'tiny'}).is_success
+    paths = []
+
+    def extract(media, wav):
+        paths.append(wav)
+        with wave.open(str(wav), 'wb') as stream:
+            stream.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+            stream.writeframes(b'\x01\x00' * 16000)
+
+    def unavailable(*args, **kwargs):
+        raise integrations.IntegrationError('转写接口暂时不可用')
+
+    class Whisper:
+        def transcribe(self, path, language, vad_filter):
+            assert Path(path) == paths[0] and language is None
+            return iter([SimpleNamespace(text='本地全文')]), None
+
+    monkeypatch.setattr(integrations, '_download_media', lambda url, path: path.write_bytes(b'media'))
+    monkeypatch.setattr(integrations, '_extract_audio', extract)
+    monkeypatch.setattr(integrations, '_json_request', unavailable)
+    monkeypatch.setattr(integrations, '_whisper', lambda model, cache: Whisper() if model == 'tiny' else None)
+    monkeypatch.setattr(integrations, 'summarize', lambda text, model, prompt: '总结')
+    result = process(client, integrations)
+    assert result['status'] == 'complete' and result['transcript'] == '本地全文'
+    assert len(paths) == 1 and not paths[0].exists()
+    assert state.settings.get('asr')['backend'] == backend
+    attempts = client.get(API).json()['attempts']
+    assert [(a['stage'], a['model_id'], a['success'], a['fallback']) for a in attempts] == [
+        ('summary', 'primary', 1, 0), ('asr', 'tiny', 1, 1), ('asr', model_id, 0, 0)]
+    assert 'asr-secret' not in str(attempts)
+
+
+def test_local_failure_cannot_recursively_fall_back(client):
+    login(client)
+    with client.app.state.store.connect() as db:
+        db.execute("UPDATE videos SET transcript=''")
+    assert client.put(API + '/whisper', json={'enabled': True, 'model': 'tiny'}).is_success
+
+    class Local:
+        @staticmethod
+        def transcribe(url, settings):
+            raise RuntimeError('raw-key')
+
+    assert process(client, Local)['status'] == 'retry'
+    attempts = client.get(API).json()['attempts']
+    assert len(attempts) == 1 and not attempts[0]['fallback']
+    assert attempts[0]['model_id'] == 'small' and 'raw-key' not in str(attempts)

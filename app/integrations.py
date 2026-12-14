@@ -1,5 +1,6 @@
 """Boundaries for collection, speech recognition, summaries and delivery."""
 
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -603,7 +604,16 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
     return '\n'.join(texts)
 
 
-def transcribe(media_url: str, settings: dict) -> str:
+@contextmanager
+def prepared_audio(media_url):
+    with TemporaryDirectory(prefix='notify-media-') as temp:
+        media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
+        _download_media(media_url, media)
+        _extract_audio(media, wav)
+        yield wav
+
+
+def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
     backend = settings.get('backend') or 'local'
     if backend not in ('local', 'api', 'mimo'):
         raise IntegrationError('不支持此语音转写方式')
@@ -621,10 +631,7 @@ def transcribe(media_url: str, settings: dict) -> str:
         endpoint = _endpoint(_text(settings.get('base_url')) or 'https://api.xiaomimimo.com/v1',
                              '/chat/completions', '小米 MiMo ASR 地址')
     try:
-        with TemporaryDirectory(prefix='notify-media-') as temp:
-            media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
-            _download_media(media_url, media)
-            _extract_audio(media, wav)
+        with (nullcontext(audio_path) if audio_path is not None else prepared_audio(media_url)) as wav:
             if backend == 'mimo':
                 transcript = _mimo_transcribe(wav, endpoint, headers, model, language)
             elif backend == 'api':

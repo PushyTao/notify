@@ -5,14 +5,18 @@
   const form = byId("summary-backups");
   const priorities = byId("summary-priorities");
   const submit = form.querySelector('[type="submit"]');
+  const whisper = byId("whisper-backup");
+  const saveWhisper = whisper.querySelector('[type="submit"]');
   let generation = 0;
 
   async function refreshPolicy() {
     const ticket = ++generation;
     submit.disabled = true;
+    saveWhisper.disabled = true;
     const data = await request(path);
     if (ticket !== generation) return;
     form.elements.enabled.checked = data.summary.enabled;
+    fillForm(whisper, data.whisper);
     priorities.replaceChildren();
     for (const model of state.models.filter(m => !m.enabled)) {
       const field = element("label", null, "form-field");
@@ -30,10 +34,12 @@
     renderList("model-attempts", data.attempts, "暂无调用记录。", row => {
       const status = row.success ? "complete" : "failed";
       const role = row.fallback ? "备用" : "主用";
-      return item(`视频 #${row.video_id} · ${role} · ${row.model_name} (${row.model_id})`,
+      const stage = row.stage === "asr" ? "转写" : "总结";
+      return item(`视频 #${row.video_id} · ${stage} · ${role} · ${row.model_name} (${row.model_id})`,
         [displayTime(row.created_at)], { status, error: row.error }).entry;
     });
     submit.disabled = false;
+    saveWhisper.disabled = false;
   }
 
   function refresh() {
@@ -41,6 +47,13 @@
   }
   document.addEventListener("admin-ready", refresh);
   if (state) refresh();
+
+  bindSubmit(whisper, async () => {
+    const body = formValues(whisper);
+    if (body.enabled && !window.confirm(`确认使用本地 Whisper ${body.model} 作为备用转写？首次运行可能下载模型。`)) return;
+    await mutate(path + "/whisper", { method: "PUT", body });
+    await reloadAfterChange("已保存备用转写配置。");
+  });
 
   bindSubmit(form, async () => {
     const inputs = [...priorities.querySelectorAll("input")].filter(input => input.value);

@@ -8,6 +8,17 @@
   </form>
 </section>
 <section class="panel">
+  <h2>本地 Whisper 备用转写</h2>
+  <p class="hint">仅在通用转写 API 或小米 MiMo 转写失败时启用。首次使用可能下载模型，请预留磁盘、内存及 CPU 资源。</p>
+  <form id="whisper-backup" method="post">
+    <label class="switch"><input type="checkbox" name="enabled">远程转写失败后尝试本地 Whisper</label>
+    <label class="form-field"><span>本地备用模型</span>
+      <select name="model">{% for model in ['tiny', 'base', 'small', 'medium', 'large-v3'] %}<option>{{ model }}</option>{% endfor %}</select>
+    </label>
+    <div class="form-actions"><button class="button primary" type="submit" disabled>保存备用转写</button></div>
+  </form>
+</section>
+<section class="panel">
   <h2>模型调用记录</h2>
   <p class="hint">显示最近 50 次调用。点击页面顶部「刷新状态」查看新记录。</p>
   <div id="model-attempts" class="item-list"></div>

@@ -1,5 +1,6 @@
 """模型故障切换。保留主配置，按管理员明确选择的顺序调用备用服务。"""
 import time
+from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, StrictBool
@@ -25,6 +26,9 @@ def init_db(db):
             stage TEXT NOT NULL, model_name TEXT NOT NULL, model_id TEXT NOT NULL,
             fallback INTEGER NOT NULL, success INTEGER NOT NULL, error TEXT NOT NULL, created_at REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS whisper_backup (
+            id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, model TEXT NOT NULL
+        );
     """)
 
 
@@ -39,12 +43,23 @@ class SummaryPolicy(StrictModel):
     models: list[Destination]
 
 
+class WhisperPolicy(StrictModel):
+    enabled: StrictBool
+    model: Literal['tiny', 'base', 'small', 'medium', 'large-v3']
+
+
+def _whisper_policy(store):
+    row = store.one('SELECT enabled,model FROM whisper_backup WHERE id=1')
+    return {'enabled': bool(row and row['enabled']), 'model': row['model'] if row else 'small'}
+
+
 def install(app, store, settings, admin):
     @app.get('/api/admin/failover', dependencies=[Depends(admin)])
     def view():
         rows = store.all('SELECT model,enabled FROM summary_backups ORDER BY priority')
         return {
             'summary': {'enabled': any(r['enabled'] for r in rows), 'model_ids': [r['model'] for r in rows]},
+            'whisper': _whisper_policy(store),
             'attempts': store.all('SELECT * FROM model_attempts ORDER BY id DESC LIMIT 50'),
         }
 
@@ -66,6 +81,14 @@ def install(app, store, settings, admin):
                     raise HTTPException(422, '备用模型不能是主模型，请刷新后核对配置')
                 db.execute('INSERT INTO summary_backups(model,priority,enabled) VALUES(?,?,?)',
                            (dest.id, priority, body.enabled))
+        return {'ok': True}
+
+
+    @app.put('/api/admin/failover/whisper', dependencies=[Depends(admin)])
+    def save_whisper(body: WhisperPolicy):
+        with store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO whisper_backup(id,enabled,model) VALUES(1,?,?)',
+                       (body.enabled, body.model))
         return {'ok': True}
 
 
@@ -108,3 +131,28 @@ def summarize(store, settings, video, integrations, transcript, prompt):
         if error is None:
             return result, model['model_id']
     raise error
+
+
+def transcribe(store, settings, video, integrations, media_url):
+    cfg = settings.get('asr')
+    backend = cfg.get('backend') or 'local'
+    default = {'local': 'small', 'mimo': 'mimo-v2.5-asr', 'api': 'whisper-1'}
+    model = cfg['model'].strip() or default.get(backend, '')
+    policy = _whisper_policy(store)
+    if backend in ('api', 'mimo') and policy['enabled']:
+        # 在转写之前准备完整音频。下载或解码失败时不尝试其他模型。
+        with integrations.prepared_audio(media_url) as wav:
+            result, error = _attempt(store, video, 'asr', backend, model, False,
+                                     lambda: integrations.transcribe(media_url, cfg, audio_path=wav))
+            if error is not None and _whisper_policy(store) == policy:
+                language = cfg.get('language', '').strip()
+                local = {'backend': 'local', 'model': policy['model'], 'cache_dir': cfg['cache_dir'],
+                         'language': '' if language == 'auto' else language}
+                result, error = _attempt(store, video, 'asr', 'local', local['model'], True,
+                                         lambda: integrations.transcribe(media_url, local, audio_path=wav))
+    else:
+        result, error = _attempt(store, video, 'asr', backend, model, False,
+                                 lambda: integrations.transcribe(media_url, cfg))
+    if error is not None:
+        raise error
+    return result

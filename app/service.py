@@ -55,9 +55,7 @@ class Service:
                     db.execute('BEGIN IMMEDIATE')
                     assert_owner(db, 'videos', video)
                     db.execute('UPDATE videos SET media_url=? WHERE id=?', (media_url, video['id']))
-            transcript = integrations.transcribe(media_url, self.settings.get('asr'))
-            if not transcript or not transcript.strip():
-                raise ValueError('没有可识别的语音')
+            transcript = failover.transcribe(self.store, self.settings, video, integrations, media_url)
             with self.store.connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 assert_owner(db, 'videos', video)
