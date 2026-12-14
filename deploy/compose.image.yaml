@@ -24,12 +24,13 @@ x-app: &app
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
   stop_grace_period: 30s
-  logging:
+  logging: &logging
     driver: json-file
     options: {max-size: "10m", max-file: "3"}
 
 services:
   init-data:
+    logging: *logging
     image: ${NOTIFY_IMAGE:-pushytao/notify:latest}
     user: "0:0"
     restart: "no"
