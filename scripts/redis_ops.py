@@ -27,7 +27,7 @@ def inspect_redis():
         raise RuntimeError("当前 Compose 项目必须恰有一个 Redis 容器")
     # 不读取或打印包含密码的 Config.Env。
     fmt = ('{{.Id}} {{.Image}} {{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}} '
-           '{{.HostConfig.Memory}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
+           '{{.HostConfig.Memory}} {{with index .State "Health"}}{{.Status}}{{else}}none{{end}} '
            '{{json .Mounts}}')
     raw = docker("inspect", "--format", fmt, ids[0].decode()).decode()
     cid, image, state, restarts, oom, memory, health, mounts = raw.split(" ", 7)
