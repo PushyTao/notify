@@ -5,6 +5,8 @@ import json
 import sqlite3
 import time
 
+from app.dtk_tasks import retry_delay
+
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS auth (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
@@ -170,6 +172,8 @@ class Store:
         delay = min(3600, 30 * 2 ** min(attempts, 7))
         status = '' if table == 'authors' else ",status='" + ('failed' if attempts >= 5 else 'retry') + "'"
         with self.connect() as db:
+            if table == 'authors':
+                delay = retry_delay(db, task, delay)
             db.execute(f'UPDATE {table} SET error=?,next_run=?,lease_until=0,lease_owner=NULL{status} WHERE id=? AND lease_owner=?',
                        (error[:500], time.time() + delay, task['id'], task['lease_owner']))
 

@@ -3,6 +3,7 @@ import json
 import time
 
 from app.db import assert_owner
+from app.dtk_tasks import poll_interval
 
 
 class Service:
@@ -37,7 +38,7 @@ class Service:
                               post['published_at'], post['title'], post['url'], post['media_url']))
             db.execute('''UPDATE authors SET initialized=1,baseline_at=CASE WHEN initialized=0 THEN ? ELSE baseline_at END,
                           last_polled=?,next_run=?,attempts=0,error='',lease_owner=NULL,lease_until=0 WHERE id=?''',
-                       (now, now, now + current['interval_seconds'], author['id']))
+                       (now, now, now + poll_interval(db, current), author['id']))
 
     def process_video(self, video, integrations):
         transcript = video['transcript']
