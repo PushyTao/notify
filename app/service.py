@@ -3,6 +3,7 @@ import json
 import time
 
 from app.db import assert_owner
+from app import replay
 from app.dtk_tasks import poll_interval
 
 
@@ -71,6 +72,8 @@ class Service:
             assert_owner(db, 'videos', video)
             db.execute("UPDATE videos SET summary=?,model_name=?,prompt_used=?,status='complete',error='',lease_owner=NULL,lease_until=0 WHERE id=?",
                        (summary, model['model_id'], prompt, video['id']))
+            if not replay.allow_delivery(db, video['id']):
+                return
             for subscriber in db.execute('SELECT * FROM subscribers WHERE enabled=1').fetchall():
                 authors = json.loads(subscriber['author_ids'])
                 if not authors or video['author_id'] in authors:
@@ -91,6 +94,10 @@ class Service:
             if not record or record['status'] != 'complete':
                 raise ValueError('记录尚未完成')
             authors = json.loads(subscriber['author_ids'])
+            if not replay.check_recipient(db,delivery,subscriber):
+                db.execute("""UPDATE deliveries SET status='cancelled',error=?,lease_owner=NULL,lease_until=0
+                              WHERE id=?""", ('收件地址已改变，请重新确认',delivery['id']))
+                return
             if authors and record['author_id'] not in authors:
                 db.execute("""UPDATE deliveries SET status='cancelled',error=?,lease_owner=NULL,lease_until=0
                               WHERE id=?""", ('订阅者已取消此博主的通知', delivery['id']))

@@ -66,6 +66,8 @@ class Store:
             db.executescript(SCHEMA)
             from app.monitor import SCHEMA as monitoring
             db.executescript(monitoring)
+            from app.replay import init_db
+            init_db(db)
 
     @contextmanager
     def connect(self):

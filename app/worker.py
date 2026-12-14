@@ -24,6 +24,9 @@ class Worker:
         self.stop = threading.Event()
 
     def step(self, table):
+        if table == 'replays':
+            from app import replay
+            return replay.step(self.store,self.settings,self.integrations)
         task = self.store.claim(table,self.owner)
         if not task:
             return False
@@ -61,6 +64,7 @@ class Worker:
 
     def run(self):
         lanes = [threading.Thread(target=self.lane,args=(table,),name=table,daemon=True) for table in ('authors','videos','deliveries')]
+        lanes.append(threading.Thread(target=self.lane,args=('replays',),name='replays',daemon=True))
         lanes.append(threading.Thread(target=self.market_lane, name='market', daemon=True))
         for lane in lanes:
             lane.start()

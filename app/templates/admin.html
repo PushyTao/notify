@@ -5,6 +5,7 @@
 <meta name="csrf-token" content="{{ csrf }}">
 <script src="/static/asr.js?v={{ asset_versions.get('asr.js', 'dev') }}" defer></script>
 <script src="/static/admin.js?v={{ asset_versions.get('admin.js', 'dev') }}" defer></script>
+<script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
 <button type="button" class="button compact" id="logout" disabled>退出</button>
@@ -199,6 +200,7 @@
 </section>
 
 <section class="admin-content" role="tabpanel" id="tasks" aria-labelledby="tab-tasks" tabindex="0" hidden>
+  {% include '_replay.html' %}
   <section class="panel">
     <h2>视频处理</h2>
     <div id="video-list" class="item-list"></div>

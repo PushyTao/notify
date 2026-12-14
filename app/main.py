@@ -93,6 +93,9 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
             raise HTTPException(404, '记录不存在')
         return row
 
+    from app import replay
+    replay.install(app,store,settings,admin)
+
     @app.get('/healthz')
     def health():
         store.one('SELECT 1')

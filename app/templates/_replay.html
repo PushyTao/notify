@@ -1,0 +1,36 @@
+<section class="panel">
+  <h2>历史补抓</h2>
+  <p class="hint">按北京时间筛选作品发布日期，包含首尾两天。只处理新发现的视频，已有记录和日常检查进度保持不变。</p>
+  <form id="replay-form" method="post">
+    <label class="form-field"><span>补抓博主</span><select name="author_id" required></select></label>
+    <div class="form-actions">
+      {% for n in [1, 3, 7, 30] %}
+      <button type="button" class="button compact" data-days="{{ n }}">近 {{ n }} 天</button>
+      {% endfor %}
+    </div>
+    <div class="form-grid">
+      <label class="form-field"><span>开始日期</span><input type="date" name="start" required></label>
+      <label class="form-field"><span>结束日期</span><input type="date" name="end" required></label>
+    </div>
+    <label class="switch"><input type="checkbox" name="notify">同时通知订阅者（默认仅在前台展示）</label>
+    <div class="form-actions">
+      <button type="submit" class="button primary">提交补抓</button>
+      <button type="button" class="button" id="refresh-replays">刷新报告</button>
+    </div>
+  </form>
+  <div class="subform">
+    <h3>最近 30 次补抓报告</h3>
+    <div id="replay-reports" class="item-list" aria-live="polite"></div>
+  </div>
+</section>
+<section class="panel">
+  <h2>单封邮件补发</h2>
+  <p class="hint">输入前台详情页地址 /records/ 后的编号，可补发已完成的视频。确认前请核对视频和收件人，已投递的邮件会再次发送。</p>
+  <form id="resend-form" method="post">
+    <div class="form-grid">
+      <label class="form-field"><span>视频记录编号</span><input type="number" name="video_id" required min="1" step="1"></label>
+      <label class="form-field"><span>收件人</span><select name="subscriber_id" required></select></label>
+    </div>
+    <div class="form-actions"><button type="submit" class="button">核对并补发</button></div>
+  </form>
+</section>

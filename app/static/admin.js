@@ -310,6 +310,7 @@ async function loadState() {
   renderTasks();
   if (firstLoad) Object.keys(configuration).forEach(applySettings);
   logoutButton.disabled = false;
+  document.dispatchEvent(new Event("admin-ready"));
 }
 loadState.generation = 0;
 
