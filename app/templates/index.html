@@ -2,7 +2,11 @@
 {% from "_record.html" import show_record %}
 {% block title %}财经关注 · 长虹{% endblock %}
 {% block body_class %}finance-page{% endblock %}
-{% block head %}<script src="/static/market.js?v={{ asset_versions.get('market.js', 'dev') }}" defer></script><script src="/static/market-strip.js?v={{ asset_versions.get('market-strip.js', 'dev') }}" defer></script>{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/feed.css?v={{ asset_versions.get('feed.css', 'dev') }}">
+<script src="/static/market.js?v={{ asset_versions.get('market.js', 'dev') }}" defer></script>
+<script src="/static/market-strip.js?v={{ asset_versions.get('market-strip.js', 'dev') }}" defer></script>
+{% endblock %}
 {% block content %}
 {% include "_market.html" %}
 <section class="page-intro feed-intro" aria-labelledby="feed-heading">
@@ -10,22 +14,52 @@
     <h1 id="feed-heading">更新记录</h1>
     <p class="muted">关注财经博主的视频更新，阅读内容总结与语音转写。</p>
   </div>
-  <form class="filter-form" action="/" method="get">
-    <label for="author-filter">按博主筛选</label>
-    <div class="filter-controls">
+  <a class="button" href="/insights">观点复盘</a>
+</section>
+<section class="feed-column" aria-label="视频更新记录">
+{% set f = filters | default({}) %}
+<form class="filter-form feed-search" action="/" method="get" role="search">
+  <div class="search-line">
+    <label>博主
       <select name="author_id" id="author-filter">
         <option value="">全部博主</option>
         {% for author in authors %}
         <option value="{{ author.id }}"{% if author.id | string == author_id | string %} selected{% endif %}>{{ author.name }}</option>
         {% endfor %}
       </select>
-      <button type="submit" class="button">筛选</button>
+    </label>
+    <label>搜索范围
+      <select name="field">
+        {% for key,label in (fields | default({})).items() %}
+        <option value="{{ key }}"{% if f.field == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="search-term">关键词或 6 位股票代码
+      <input type="search" name="q" maxlength="128" value="{{ f.q }}">
+    </label>
+    <button type="submit" class="button primary">搜索</button>
+  </div>
+  <details{% if f.start or f.end or f.sector or f.stance %} open{% endif %}>
+    <summary>日期、板块和情绪</summary>
+    <div class="search-extra">
+      <label>发布起日<input type="date" name="start" value="{{ f.start }}"></label>
+      <label>发布止日<input type="date" name="end" value="{{ f.end }}"></label>
+      <label>板块<input type="search" name="sector" maxlength="50" value="{{ f.sector }}"></label>
+      <label>情绪
+        <select name="stance">
+          <option value="">全部情绪</option>
+          {% for value in stances %}
+          <option{% if value == f.stance %} selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
     </div>
-  </form>
-</section>
-<section class="feed-column" aria-label="视频更新记录">
+    <p class="hint">日期含首尾两天，按北京时间计算。板块和情绪仅匹配已分析的观点。</p>
+  </details>
+</form>
 <div class="feed-info">
-  <p>共 {{ total }} 条记录</p>
+  <p>共 {{ total }} 条记录 {% if author_id or suffix %} · <a href="/">清空筛选</a>{% endif %}</p>
   <p>北京时间 · 最新在前</p>
 </div>
 <div class="feed">
@@ -34,7 +68,7 @@
   {% else %}
   <section class="empty">
     <h2>暂无更新记录</h2>
-    <p>{% if author_id %}该博主暂无可阅读的记录。{% else %}视频处理完成后会显示在这里。{% endif %}</p>
+    <p>{% if suffix %}没有符合筛选条件的记录。{% elif author_id %}该博主暂无可阅读的记录。{% else %}视频处理完成后会显示在这里。{% endif %}</p>
     {% if author_id %}<a href="/">查看全部博主</a>{% endif %}
   </section>
   {% endfor %}
@@ -42,11 +76,11 @@
 {% if pages > 1 %}
 <nav class="pagination" aria-label="分页">
   {% if page > 1 %}
-  <a class="button" href="/?page={{ page - 1 }}{% if author_id %}&amp;author_id={{ author_id | urlencode }}{% endif %}">上一页</a>
+  <a class="button" href="/?page={{ page - 1 }}{% if author_id %}&amp;author_id={{ author_id | urlencode }}{% endif %}{% if suffix %}&amp;{{ suffix }}{% endif %}">上一页</a>
   {% else %}<span class="button disabled" aria-disabled="true">上一页</span>{% endif %}
   <span aria-current="page">第 {{ page }} / {{ pages }} 页</span>
   {% if page < pages %}
-  <a class="button" href="/?page={{ page + 1 }}{% if author_id %}&amp;author_id={{ author_id | urlencode }}{% endif %}">下一页</a>
+  <a class="button" href="/?page={{ page + 1 }}{% if author_id %}&amp;author_id={{ author_id | urlencode }}{% endif %}{% if suffix %}&amp;{{ suffix }}{% endif %}">下一页</a>
   {% else %}<span class="button disabled" aria-disabled="true">下一页</span>{% endif %}
 </nav>
 {% endif %}

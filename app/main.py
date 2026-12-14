@@ -135,17 +135,10 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
                 raise HTTPException(422, '博主编号无效') from None
         else:
             author_id = None
-        page = max(1, page)
-        condition, params = "status='complete'", []
-        if author_id is not None:
-            condition += ' AND author_id=?'
-            params.append(author_id)
-        total = store.one(f'SELECT COUNT(*) n FROM videos WHERE {condition}', params)['n']
-        pages = max(1, (total + 9) // 10)
-        page = min(page, pages)
-        records = store.all(f'SELECT id,author_name,published_at,title,url,transcript,summary FROM videos WHERE {condition} ORDER BY published_at DESC,id DESC LIMIT 10 OFFSET ?', params + [(page - 1)*10])
-        notifications.decorate(records, store, request)
-        return templates.TemplateResponse(request, 'index.html', {'records':records,'authors':store.all('SELECT id,name FROM authors ORDER BY name'), 'page':page,'pages':pages,'total':total,'author_id':author_id or ''})
+        from app.feed import search
+        context = search(store, page, author_id, request.query_params)
+        notifications.decorate(context['records'], store, request)
+        return templates.TemplateResponse(request, 'index.html', context)
 
     @app.get('/records/{id}')
     def record(request: Request, id: int):
