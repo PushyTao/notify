@@ -8,6 +8,10 @@ services:
     networks:
       - default
       - collector_link
+  monitor:
+    networks:
+      - default
+      - collector_link
 
 networks:
   collector_link:

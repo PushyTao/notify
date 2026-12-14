@@ -98,6 +98,17 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         store.one('SELECT 1')
         return {'ok': True}
 
+    @app.get('/healthz/monitor')
+    def monitor_health():
+        from app.monitor import status
+        result = status(store,time.time())
+        return JSONResponse(result, status_code=200 if result['ok'] else 503)
+
+    @app.get('/api/admin/monitor', dependencies=[Depends(admin)])
+    def monitor_snapshot():
+        from app.monitor import read, status
+        return {**read(store,'snapshot',{}), **status(store,time.time())}
+
     @app.get('/api/market')
     def market():
         return MarketService(store).snapshot()

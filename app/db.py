@@ -64,6 +64,8 @@ class Store:
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.executescript(SCHEMA)
+            from app.monitor import SCHEMA as monitoring
+            db.executescript(monitoring)
 
     @contextmanager
     def connect(self):

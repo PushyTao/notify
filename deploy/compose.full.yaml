@@ -110,6 +110,23 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+  monitor:
+    <<: *app
+    command: [python, -m, app.monitor]
+    depends_on:
+      init-data: {condition: service_completed_successfully}
+    networks: [default, data]
+    environment:
+      <<: *environment
+      MONITOR_FULL: "1"
+      REDIS_PASSWORD: *redis-password
+      POSTGRES_PASSWORD: *postgres-password
+    healthcheck:
+      test: [CMD, python, -m, app.monitor, --healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
   worker:
     <<: *app
     command: [python, -m, app.worker]

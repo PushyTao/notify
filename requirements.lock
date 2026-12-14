@@ -524,6 +524,56 @@ protobuf==7.36.2 \
     --hash=sha256:e11e1f0180583a2af89db6a2ecd9e8dc40aa6d2988ca175bfd0e6d12ea72d74e \
     --hash=sha256:f4fee11ec330d238b34a05c9b675f693c20415d1c5bd7d5320cc2f8a798eb9cf
     # via onnxruntime
+psycopg==3.3.10 \
+    --hash=sha256:29583a16c32c3472839df753e4297ce1b02511b3b0204d7f8e90c53de6a1d972 \
+    --hash=sha256:a0c6910e905c0bf28ece8a5c6374ecacdb21c32938dc376090add4b59b433440
+    # via douyin-notify
+psycopg-binary==3.3.10 ; implementation_name != 'pypy' \
+    --hash=sha256:01925fafcb837c7cd85863918c691f7dd38cabeda33ca68dc555c129591e2887 \
+    --hash=sha256:0337fd690ffd6f1ed4086b4f5325cc93079f477ebf802321f41df5a84843745d \
+    --hash=sha256:06519a1c0f5a4247212aca50c87572a8152e00dd2886d010ddd45d97d0528701 \
+    --hash=sha256:08a36b6f1669bbbf97e00b84cfea04b765d688119420874bb1c4dfbc8dce9fb4 \
+    --hash=sha256:0ab32f513244d792440112e7b3b43e75de9acfb04cd2c2b6e590aaafe6530e92 \
+    --hash=sha256:1a21d2e3ef8a46003d3965ca4eb3351533285f0f5bb4ba4d1ada7b872c37a974 \
+    --hash=sha256:23ee851a9f325c58ea96732446eace1b4e86f26009d69894ce5304b1986d39b4 \
+    --hash=sha256:2d1daf8fd4807dc117d843d38b6f1943082f6f99ed284900617073365f4d93cc \
+    --hash=sha256:3435ece6e73b86caac9fe5bd815fff30a17ed9817012b44953d728efdf52f72b \
+    --hash=sha256:3c7927d2790f22c86e81087ba35a6ded7b39ef48a6c37754b06760c7ac46132e \
+    --hash=sha256:436f731ff5615b7f6612238c35d6bc19fa1ebb5b7f58f8e89f159ec7ff251ad0 \
+    --hash=sha256:481fc9716daf72976ef745992cf7a4fdcbb3449c018a108bf9e726248b361fd6 \
+    --hash=sha256:4bcaac37ecc6bdf08d092e65b8f13e67079d85d8f7a001e87856f5dff7f89847 \
+    --hash=sha256:4c14e2e81794fa67225322df42ea69348f7d076bce62c450b9e0a156ffa0d9f2 \
+    --hash=sha256:4c70afd59e64f4aaf05dd774eb05f517f0a033d67cd253e19d2041b690f65ca4 \
+    --hash=sha256:53ae3173984643f09f424112f9bda8e43c983cb0aadb87ba810ddcd42956f298 \
+    --hash=sha256:5c9f8c8bfd6c96c173a774e80f24008210f689d01e368c777a6e0fcd81ab3208 \
+    --hash=sha256:5ec9393e4b0c7f08ea9807fb6026f264f789c0551e14dd21d16b0de6cbea6652 \
+    --hash=sha256:60853c1d43baa46d292cfd2ca739c172e2e95f06d58b2f5bf5d7a393b6df77b8 \
+    --hash=sha256:633b0bbae2b56f5d5c93119ceeb7d41537bd3af0d1356b2ed6098b3641e67355 \
+    --hash=sha256:65e34b4ed6435022128c8a070ef8ae3476590ba7be4b6a4c418189791a90a8f8 \
+    --hash=sha256:6f72ca5add00ae89fb78436449b4fc6081b7f7d40bfa4299f44da5ecf98f0a2f \
+    --hash=sha256:7684a1b0fad57299fa7f3d54155b77afb4198601558b9fa7e870ef04d009980b \
+    --hash=sha256:8f54014cf8ceab5235109abd90d88e142b3d1b2e4db2ac60de2308332aa4570f \
+    --hash=sha256:915347ce8d8d7f15f055a2d36616d5faaed6a77cc746f08c342372189b0b083d \
+    --hash=sha256:9440af15b23eda26c93a1f0021c8a4c0cb3f79e0163080ec2453bb4b9622958f \
+    --hash=sha256:96aee779e2a9b0579cbe9d32ecdabfccc7bcd3c169619fab49d182636ade5dca \
+    --hash=sha256:9ecd91797ec702aaa67004f96255493ff13e0cc8f1bdcc86f57f19143eb43402 \
+    --hash=sha256:a40d562ca7f2795e0f81af0a7d193f33c2cfddcc1dc2edd8da3a121db612079f \
+    --hash=sha256:a554c581ff67302fc40186dcadca8a4894afb0711fb128f5075d850c3583bc44 \
+    --hash=sha256:a597add689bd30f6175709d1b6d5e84b0b654743bd3404d73561d20d0cf5a19e \
+    --hash=sha256:af0800674809826be11e4889307d910e8a668debbcf0fbbb5e27d815e2ad1595 \
+    --hash=sha256:b281246cbda7e583abb5a9e4422baa7087663638ff9a720c5053cd3631a396bd \
+    --hash=sha256:b48a51d5b332f1d24ccf376564e1b961d40a17d6a7fb672f3ae878bb56ed36e8 \
+    --hash=sha256:b9087b968c8a3ac152291e0a905d626a38dfd170e5acf9a5d54159cade05ec44 \
+    --hash=sha256:bb52a7f5b5c62f624c8d644a9bbbbbd67b1440c7aec9acf3db85174e508ac35d \
+    --hash=sha256:cc863ab8335240e344c69ddac1065702559fde23929d5114598ae1bc60ef1f42 \
+    --hash=sha256:d8bcb2e6caa04d44c2d04f26ff3295056b1b4fc3c162ff04365d49754fe9bdaa \
+    --hash=sha256:e038b08f84cc97cce021d45f7c2e9b4169fae160dd9b2744ce8b24d90ab28150 \
+    --hash=sha256:e0a65da830937d6b162dcdc1e4dc1fe33ba036e1ba28a35f08270b10f4042bb2 \
+    --hash=sha256:e12824c00b5ac691277ba49529ae7d5985e8a6a98a1b6cb383863fb83500d579 \
+    --hash=sha256:e5760c06f67e009734b6c60dfe715ca5bc00779d9b9720cb272011de1837bed3 \
+    --hash=sha256:f1e06ce9a01e07008ba559678bab323f7a5092885ce0c486ece5283bfbc7b884 \
+    --hash=sha256:f5ec90e83bcf380b4149facd137e036ae131e0c0a8f471384b3508a74137c28f
+    # via psycopg
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
@@ -680,6 +730,10 @@ pyyaml==6.0.3 \
     # via
     #   ctranslate2
     #   huggingface-hub
+redis==7.4.1 \
+    --hash=sha256:1a1df5067062cf7cbe677994e391f8ee0840f499d370f1a71266e0dd3aa9308e \
+    --hash=sha256:1fa4647af1c5e93a2c685aa248ee44cce092691146d41390518dabe9a99839b0
+    # via douyin-notify
 starlette==1.10.0 \
     --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4 \
     --hash=sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b
@@ -731,6 +785,7 @@ typing-extensions==4.16.0 \
     #   httpx2
     #   huggingface-hub
     #   opentelemetry-api
+    #   psycopg
     #   pydantic
     #   pydantic-core
     #   starlette
@@ -744,7 +799,9 @@ typing-inspection==0.4.5 \
 tzdata==2026.6 \
     --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
     --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
-    # via douyin-notify
+    # via
+    #   douyin-notify
+    #   psycopg
 uvicorn==0.54.0 \
     --hash=sha256:505bdb0f318731d45f1f712071fc781a8981f6847a31c902c9f5e652d4f67faf \
     --hash=sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620
