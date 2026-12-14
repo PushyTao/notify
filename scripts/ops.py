@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import json
 import os
+from pathlib import Path
 import re
 import sqlite3
 import subprocess
@@ -142,7 +143,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("diagnose")
-    parser.parse_args()
+    upgrade = commands.add_parser("upgrade")
+    upgrade.add_argument("--directory", type=Path, default=os.getenv("BACKUP_DIR", "backups/notify"))
+    upgrade.add_argument("--keep-days", type=int, default=os.getenv("BACKUP_KEEP_DAYS", "7"))
+    args = parser.parse_args()
+    if args.command == "upgrade":
+        if __package__:
+            from . import ops_upgrade
+        else:
+            import ops_upgrade
+        ops_upgrade.upgrade(args.directory, args.keep_days)
+        return 0
     issues = diagnose()
     for issue in issues:
         print(issue, file=sys.stderr)
