@@ -4,6 +4,16 @@ from app.config import Settings
 from app.monitor import write,read
 
 
+def test_disabled_alerts_cannot_hold_monitor_unhealthy(tmp_path):
+    from app.monitor import status
+    store = Store(tmp_path/'m.db')
+    write(store,'snapshot',{'at':100})
+    write(store,'alert_failure',90)
+    write(store,'report_failure',90)
+    write(store,'alerts',Alerts().model_dump())
+    assert status(store,110)['ok']
+
+
 def test_alerts_coalesce_and_recover_across_restart(tmp_path):
     store=Store(tmp_path/'m.db')
     cfg=Settings(store,'k'*40)

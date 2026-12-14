@@ -154,7 +154,9 @@ def status(store, now):
     from app.channels import failures
     data = read(store,'snapshot',{})
     fresh = 0 <= now-data.get('at',0) < 120 and bool(data)
-    mail_error=bool(read(store,'alert_failure') or read(store,'report_failure'))
+    alerts = read(store,'alerts',{})
+    mail_error = bool((alerts.get('enabled') and read(store,'alert_failure')) or
+                      (alerts.get('report') and read(store,'report_failure')))
     failed = failures(store)
     return {'ok':fresh and not data.get('issues') and not mail_error and not failed,
             'fresh':fresh,'mail_error':mail_error,'channel_error':bool(failed)}
