@@ -101,6 +101,7 @@ def main():
             request('/api/admin/authors', author, csrf)
             state = json.loads(request('/api/admin/state'))
             assert state['status']['worker_heartbeat'], 'Web cannot see worker heartbeat'
+            assert json.loads(request('/api/admin/monitor'))['fresh'], 'Web cannot see monitor heartbeat'
             if args.full:
                 compose('exec', '-T', 'worker', 'python', '-c',
                         "import urllib.request; urllib.request.urlopen('http://collector:8000/readyz',timeout=10)")
@@ -115,7 +116,7 @@ def main():
                 assert saved.strip() == '42', 'DTK database lost after PostgreSQL recreation'
                 compose('exec', '-T', 'postgres', 'psql', '-U', 'dtk', '-d', 'dtk', '-c', 'DROP TABLE notify_smoke_persistence;')
             # Recreate containers, retaining the data volume; login and data must survive.
-            compose('up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '240', 'web', 'worker')
+            compose('up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '240', 'web', 'worker', 'monitor')
             request('/api/login', {'password': password})
             state = json.loads(request('/api/admin/state'))
             assert any(a['name'] == author['name'] for a in state['authors']), 'Data lost after recreation'
@@ -124,7 +125,7 @@ def main():
         except Exception:
             compose('ps', '-a')
             # Avoid dumping DTK's one-time setup token into CI logs.
-            compose('logs', '--tail=60', 'web', 'worker')
+            compose('logs', '--tail=60', 'web', 'worker', 'monitor')
             if args.full:
                 log = compose('logs', '--tail=35', 'migrate', capture=True)
                 log = re.sub(r'postgresql[^\s]*://[^\s]*', '[database URL redacted]', log)
