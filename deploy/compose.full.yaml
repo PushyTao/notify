@@ -191,7 +191,7 @@ services:
     depends_on:
       init-data: {condition: service_completed_successfully}
     networks: [data]
-    mem_limit: 512m
+    mem_limit: ${REDIS_MEMORY_LIMIT:-768m}
     pids_limit: 128
     restart: unless-stopped
     stop_grace_period: 30s
