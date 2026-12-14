@@ -1,22 +1,25 @@
 """Deduplicated status changes, sent independently of the delivery worker."""
 import smtplib
 import ssl
+from datetime import datetime
 from email.message import EmailMessage
 
 from fastapi import Depends
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
-from app.monitor import read, write
+from app.monitor import ZONE, read, write
 from app.schemas import EmailInput, StrictModel
 
 
 class Alerts(StrictModel):
     enabled: bool = False
     email: str = ''
+    report: bool = False
+    report_time: str = Field(default='18:00', pattern=r'^(?:[01]\d|2[0-3]):[0-5]\d$')
 
     @model_validator(mode='after')
     def valid_address(self):
-        if self.enabled or self.email:
+        if self.enabled or self.report or self.email:
             self.email=EmailInput(email=self.email).email
         return self
 
@@ -24,7 +27,7 @@ class Alerts(StrictModel):
 def install(app, store, admin):
     @app.get('/api/admin/alerts', dependencies=[Depends(admin)])
     def get_alerts():
-        return read(store,'alerts',Alerts().model_dump())
+        return Alerts(**read(store,'alerts',{})).model_dump()
 
     @app.put('/api/admin/alerts', dependencies=[Depends(admin)])
     def set_alerts(body: Alerts):
@@ -87,3 +90,32 @@ def dispatch(store,settings,issues,now,sender=send):
         return
     write(store,'alert_failure',0)
     write(store,'notified',{'email':cfg['email'],'issues':issues,'at':now})
+
+
+def daily(store, settings, snapshot, now, sender=send):
+    cfg = read(store,'alerts',{})
+    local = datetime.fromtimestamp(now,ZONE)
+    day = local.date().isoformat()
+    if not cfg.get('report') or local.strftime('%H:%M') < cfg.get('report_time','18:00'):
+        return
+    if read(store,'report_day') == day or now-(read(store,'report_failure') or -1000)<300:
+        return
+    v, t = snapshot['values'], snapshot['today']
+    lines = [
+        f"截至北京时间 {local:%H:%M}，启用博主 {v['authors']} 位",
+        f"今日新增视频 {t['found']}，处理完成 {t['completed']}，发信成功 {t['sent']} 封",
+        f"失败次数 · 转写 {t['asr_error']}，总结 {t['summary_error']}，邮件 {t['mail_error']}",
+        f"Redis 队列 {v.get('queue','—')}，DTK 待处理 {v.get('queued','—')}，磁盘使用 {v['disk']}%",
+        '上次备份 · '+(datetime.fromtimestamp(v['last_backup'],ZONE).strftime('%Y-%m-%d %H:%M')
+                     if v.get('last_backup') else '未上报'),
+        *snapshot['issues'].values(),
+    ]
+    if not snapshot['issues']:
+        lines.append('未发现运行异常')
+    try:
+        sender(cfg['email'],'长虹 · 运行日报 '+day,'\n'.join(lines),settings.get('smtp'))
+    except Exception:
+        write(store,'report_failure',now)
+        return
+    write(store,'report_day',day)
+    write(store,'report_failure',0)

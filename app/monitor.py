@@ -117,6 +117,18 @@ def observe(store, settings, now, probes=probes):
     values['authors'] = len(authors)
     usage = shutil.disk_usage(Path(store.path).parent)
     values['disk'] = round(usage.used/usage.total*100,1)
+    backup = Path(store.path).parent / 'backup-status.json'
+    if backup.exists():
+        try:
+            state = json.loads(backup.read_text(encoding='utf-8'))
+            last = float(state['last_success'] or 0)
+            if not 0 <= last <= now+60:
+                raise ValueError
+            values['last_backup'] = last
+            if state['error'] or now-last > 36*3600:
+                issues['backup'] = '备份失败或超过 36 小时未成功，请检查宿主机备份任务'
+        except (OSError, ValueError, KeyError, TypeError):
+            issues['backup'] = '无法读取备份状态'
     snapshot = dict(at=now,issues=issues,values=values,today=metrics(store,now))
     write(store,'snapshot',snapshot)
     return snapshot
@@ -125,7 +137,7 @@ def observe(store, settings, now, probes=probes):
 def status(store, now):
     data = read(store,'snapshot',{})
     fresh = 0 <= now-data.get('at',0) < 120 and bool(data)
-    mail_error=bool(read(store,'alert_failure'))
+    mail_error=bool(read(store,'alert_failure') or read(store,'report_failure'))
     return {'ok':fresh and not data.get('issues') and not mail_error, 'fresh':fresh,'mail_error':mail_error}
 
 
@@ -140,9 +152,10 @@ def main():
     settings=Settings(store,env['secret_key'])
     while True:
         try:
-            from app.alerts import dispatch
+            from app.alerts import daily, dispatch
             snapshot=observe(store,settings,time.time())
             dispatch(store,settings,snapshot['issues'],time.time())
+            daily(store,settings,snapshot,snapshot['at'])
         except Exception as exc:
             logging.error('monitor: %s',type(exc).__name__)
         time.sleep(30)
