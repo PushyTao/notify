@@ -45,7 +45,10 @@ class DtkRequest:
 def _backoff(db, author):
     if author.get('provider') != 'self_hosted':
         return 1
-    metrics = dict(db.execute("SELECT key,value FROM runtime WHERE key IN ('dtk_queue_depth','dtk_queue_age')"))
+    metrics = dict(db.execute("""SELECT key,value FROM runtime WHERE key IN
+                               ('dtk_queue_depth','dtk_queue_age','monitor_heartbeat')"""))
+    if 'monitor_heartbeat' not in metrics or not 0 <= time.time()-metrics['monitor_heartbeat'] < 120:
+        return 1
     depth = metrics.get('dtk_queue_depth', 0)
     age = metrics.get('dtk_queue_age', 0)
     if depth >= 20 or age >= 300:
