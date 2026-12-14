@@ -5,6 +5,7 @@
 <meta name="csrf-token" content="{{ csrf }}">
 <script src="/static/asr.js?v={{ asset_versions.get('asr.js', 'dev') }}" defer></script>
 <script src="/static/admin.js?v={{ asset_versions.get('admin.js', 'dev') }}" defer></script>
+<script src="/static/audit.js?v={{ asset_versions.get('audit.js', 'dev') }}" defer></script>
 <script src="/static/alerts.js?v={{ asset_versions.get('alerts.js', 'dev') }}" defer></script>
 <script src="/static/identities.js?v={{ asset_versions.get('identities.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
@@ -55,6 +56,11 @@
 
 <section class="admin-content" role="tabpanel" id="overview" aria-labelledby="tab-overview" tabindex="0">
   <div class="metrics" id="metrics" aria-live="polite"></div>
+  <details class="panel" id="audit-log">
+    <summary>管理操作记录 · 近 90 天最近 100 条</summary>
+    <p class="hint">时间、请求方法、接口、对象编号或配置组、响应状态码。记录登录成功、配置操作及历史导出。</p>
+    <div id="audit-list"></div>
+  </details>
   <section class="panel">
     <h2>运行监控</h2>
     <p class="hint" id="monitor-status" role="status">正在读取最近一次巡检…</p>

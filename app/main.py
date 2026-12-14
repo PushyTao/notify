@@ -85,6 +85,7 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
             raise HTTPException(401, '请先登录后台')
         if request.method not in ('GET', 'HEAD') and not hmac.compare_digest(request.headers.get('X-CSRF-Token', ''), found['csrf']):
             raise HTTPException(403, '请求校验失败，请刷新页面')
+        request.state.admin = True
         return found
 
     def require_row(table, id):
@@ -94,6 +95,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         return row
 
     from app import replay
+    from app import audit
+    audit.install(app,store,admin)
     replay.install(app,store,settings,admin)
     from app import alerts
     alerts.install(app,store,admin)
