@@ -67,7 +67,8 @@ def host_metrics(path):
     thp = Path("/sys/kernel/mm/transparent_hugepage/enabled")
     return {
         "disk_percent": 100 - disk.free * 100 / disk.total,
-        "inode_percent": 100 - fs.f_favail * 100 / fs.f_files if fs.f_files else 0,
+        "inode_percent": (100 - fs.f_favail * 100 / fs.f_files
+                          if fs.f_files and 0 <= fs.f_favail <= fs.f_files else None),
         "memory_percent": 100 - memory["MemAvailable"] * 100 / memory["MemTotal"],
         "overcommit_memory": Path("/proc/sys/vm/overcommit_memory").read_text().strip(),
         "thp": thp.read_text().strip() if thp.exists() else "unsupported",
@@ -78,7 +79,7 @@ def check(server):
     metrics = host_metrics(server["data"])
     print(json.dumps({**server, **metrics}, default=str, ensure_ascii=False))
     alerts = [f"{name}={metrics[name]:.1f}%" for name in ("disk_percent", "inode_percent", "memory_percent")
-              if metrics[name] >= 90]
+              if metrics[name] is not None and metrics[name] >= 90]
     if metrics["overcommit_memory"] != "1":
         alerts.append("建议评估 vm.overcommit_memory=1")
     if "[always]" in metrics["thp"]:

@@ -1,5 +1,7 @@
 import os
+from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 import uuid
 
 import pytest
@@ -47,6 +49,15 @@ def test_check_warns_even_when_redis_cannot_start(tmp_path, monkeypatch):
     })
     for name in ("disk", "inode", "overcommit_memory", "memory", "thp", "restarts", "oom", "restarting"):
         assert name in " ".join(alerts)
+
+
+def test_unsupported_inode_counts_never_show_negative_usage(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "statvfs", lambda path: SimpleNamespace(f_files=999, f_favail=1000999),
+                        raising=False)
+    monkeypatch.setattr(ops.shutil, "disk_usage", lambda path: SimpleNamespace(total=100, free=50))
+    monkeypatch.setattr(Path, "read_text", lambda p: "MemAvailable: 1024 kB\nMemTotal: 2048 kB\n"
+                        if p.name == "meminfo" else "1")
+    assert ops.host_metrics(tmp_path)["inode_percent"] is None
 
 
 def test_failed_validation_leaves_no_backup(tmp_path, monkeypatch):
