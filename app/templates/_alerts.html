@@ -1,0 +1,10 @@
+<section class="panel">
+  <h2>故障与恢复通知</h2>
+  <p class="hint">连续 3 次采集或处理失败、后台失联、采集服务异常或队列积压时通知管理员。同一故障持续期间只提醒一次。邮件通过下方 SMTP 发送。</p>
+  <form id="alert-form" method="post">
+    <label class="form-field"><span>管理员邮箱</span><input type="email" name="email" maxlength="254"></label>
+    <label class="switch"><input type="checkbox" name="enabled">启用告警与恢复邮件</label>
+    <button class="button primary" type="submit">保存通知配置</button>
+  </form>
+  <p id="alert-status" class="hint"></p>
+</section>

@@ -5,6 +5,7 @@
 <meta name="csrf-token" content="{{ csrf }}">
 <script src="/static/asr.js?v={{ asset_versions.get('asr.js', 'dev') }}" defer></script>
 <script src="/static/admin.js?v={{ asset_versions.get('admin.js', 'dev') }}" defer></script>
+<script src="/static/alerts.js?v={{ asset_versions.get('alerts.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
@@ -142,6 +143,7 @@
 </section>
 
 <section class="admin-content" role="tabpanel" id="settings" aria-labelledby="tab-settings" tabindex="0" hidden>
+  {% include '_alerts.html' %}
   <section class="panel">
     <h2>视频采集</h2>
     <p class="hint">请先按部署文档启动自部署服务。访问密钥需要 operator 角色及 identity:manage、douyin:read 权限。</p>

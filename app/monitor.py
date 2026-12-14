@@ -91,6 +91,8 @@ def probes(store, settings):
 def observe(store, settings, now, probes=probes):
     values = probes(store, settings)
     issues = {}
+    from app.alerts import problems
+    issues.update(problems(store,now))
     for key, name in [('redis','Redis'),('postgres','PostgreSQL'),('dtk','DTK 采集服务'),('persistence','Redis 持久化')]:
         if values.get(key) is False:
             issues[key] = name+' 异常'
@@ -123,7 +125,8 @@ def observe(store, settings, now, probes=probes):
 def status(store, now):
     data = read(store,'snapshot',{})
     fresh = 0 <= now-data.get('at',0) < 120 and bool(data)
-    return {'ok':fresh and not data.get('issues'), 'fresh':fresh}
+    mail_error=bool(read(store,'alert_failure'))
+    return {'ok':fresh and not data.get('issues') and not mail_error, 'fresh':fresh,'mail_error':mail_error}
 
 
 def main():
@@ -137,7 +140,9 @@ def main():
     settings=Settings(store,env['secret_key'])
     while True:
         try:
-            observe(store,settings,time.time())
+            from app.alerts import dispatch
+            snapshot=observe(store,settings,time.time())
+            dispatch(store,settings,snapshot['issues'],time.time())
         except Exception as exc:
             logging.error('monitor: %s',type(exc).__name__)
         time.sleep(30)
