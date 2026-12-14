@@ -3,6 +3,10 @@
 (() => {
   const form = byId("replay-form");
   const resend = byId("resend-form");
+  const history = byId("history-export");
+  history.elements.start.addEventListener("change", () => {
+    history.elements.end.min = history.elements.start.value;
+  });
   const path = "/api/admin/replays";
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
@@ -44,6 +48,8 @@
   }
 
   function refreshReplay() {
+    choices(history.elements.author_id, state.authors, a => `${a.name} (#${a.id})`);
+    history.elements.author_id.options[0].text = "全部博主";
     choices(form.elements.author_id, state.authors.filter(a => a.enabled), a => `${a.name} (#${a.id})`);
     choices(resend.elements.subscriber_id, state.subscribers.filter(s => s.enabled), s => s.email);
     reports().catch(error => announce(error.message, "error"));

@@ -62,6 +62,9 @@ class Resend(BaseModel, extra='forbid'):
 
 
 def install(app, store, settings, admin):
+    from app import history_export
+    history_export.install(app, store, admin)
+
     @app.post('/api/admin/replays', dependencies=[Depends(admin)])
     def create(body: Replay):
         if not date(1970, 1, 1) <= body.start <= body.end <= datetime.now(ZONE).date():

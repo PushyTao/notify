@@ -34,3 +34,16 @@
     <div class="form-actions"><button type="submit" class="button">核对并补发</button></div>
   </form>
 </section>
+<section class="panel">
+  <h2>历史记录导出</h2>
+  <p class="hint">导出已完成的视频。按北京时间筛选发布日期，首尾两天均包含在内，日期留空不限。需要完整原文时建议选 JSON。</p>
+  <form id="history-export" method="get" action="/api/admin/history/export">
+    <div class="form-grid">
+      <label class="form-field"><span>博主</span><select name="author_id"><option value="">全部博主</option></select></label>
+      <label class="form-field"><span>格式</span><select name="format"><option value="csv">CSV（UTF-8）</option><option value="json">JSON</option></select></label>
+      <label class="form-field"><span>开始日期</span><input type="date" name="start"></label>
+      <label class="form-field"><span>结束日期</span><input type="date" name="end"></label>
+    </div>
+    <div class="form-actions"><button type="submit" class="button">下载记录</button></div>
+  </form>
+</section>
