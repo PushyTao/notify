@@ -1,0 +1,30 @@
+{% set history = record.market %}
+<section class="panel markdown" id="market-review">
+  <h2>发布时行情与后续复盘</h2>
+  {% if history %}
+  <p>行情截至 {{ history.day }} {{ history.minute }}，采集于 {{ history.captured | datetime }}（北京时间）。</p>
+  {% if history.total and history.total.amount_yi is not none %}
+  <p>沪深成交额 {{ '%.2f' | format(history.total.amount_yi) }} 亿元
+    {% if history.total.delta_yi is not none %} · 较上一交易日同期 {{ '%+.2f' | format(history.total.delta_yi) }} 亿元{% endif %}
+  </p>
+  {% endif %}
+  <table aria-label="发布时点位与后续收盘变化">
+    <thead><tr>
+      <th>指数或板块</th><th>发布时点位</th><th>当日涨跌</th>
+      {% for close in history.closes %}<th>第 {{ close.n }} 日<br>{{ close.day or '待采集' }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for row in history.rows %}
+      <tr><th>{{ row.name }}<br><small>{{ row.source }}</small></th>
+        <td>{{ '%.2f' | format(row.price) }}</td>
+        <td>{{ '%+.2f%%' | format(row.change_pct) if row.change_pct is not none else '—' }}</td>
+        {% for value in row.changes %}<td>{{ '%+.2f%%' | format(value) if value is not none else '—' }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">自发布次日起，按有上证收盘记录的日期计数。涨跌幅按各日收盘点位相对发布时点位计算。采集中断可能跳过交易日，缺失或更换数据源的项目显示为 —。</p>
+  {% else %}
+  <p class="hint">缺少发布前的有效行情快照，无法计算后续变化。</p>
+  {% endif %}
+</section>

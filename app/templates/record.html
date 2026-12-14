@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_record.html" import show_record %}
 {% block title %}视频记录 · 长虹{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/feed.css?v={{ asset_versions.get('feed.css', 'dev') }}">{% endblock %}
 {% block content %}
 <section class="page-intro">
   <a class="back-link" href="/">← 返回更新记录</a>
@@ -8,4 +9,7 @@
   <p class="muted">发布时间以北京时间显示</p>
 </section>
 {{ show_record(record, expanded=true) }}
+{% if record.market is defined %}
+{% include "_market_review.html" %}
+{% endif %}
 {% endblock %}

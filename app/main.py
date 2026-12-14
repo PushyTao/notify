@@ -146,6 +146,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         if not row:
             raise HTTPException(404, '记录不存在')
         notifications.decorate([row], store, request)
+        from app.market_history import review
+        row['market'] = review(store, row)
         return templates.TemplateResponse(request, 'record.html', {'record':row})
 
     @app.get('/admin')

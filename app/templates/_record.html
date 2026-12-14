@@ -39,5 +39,8 @@
       </dd>
     </div>
   </dl>
+  {% if not expanded %}
+  <a class="review-link" href="/records/{{ record.id | urlencode }}#market-review">查看发布时行情与后续复盘</a>
+  {% endif %}
 </article>
 {% endmacro %}

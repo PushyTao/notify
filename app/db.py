@@ -75,6 +75,8 @@ class Store:
             failover.init_db(db)
             from app import research
             research.init_db(db)
+            from app.market_history import SCHEMA as history
+            db.executescript(history)
             from app import notifications
             notifications.init_db(db)
 
@@ -121,6 +123,7 @@ class Store:
             )
             if not acquired.rowcount:
                 return False
+            accepted = {}
             for key, payload in results.items():
                 if payload is not None:
                     cached = db.execute('SELECT payload FROM market_cache WHERE key=?', (key,)).fetchone()
@@ -131,6 +134,7 @@ class Store:
                                 old.get('trade_date', ''), old.get('as_of', '')):
                             payload = None
                     if payload is not None:
+                        accepted[key] = payload
                         db.execute(
                             'INSERT INTO market_cache VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET '
                             'payload=excluded.payload,fetched_at=excluded.fetched_at',
@@ -141,6 +145,8 @@ class Store:
                     'last_attempt=excluded.last_attempt,failed=excluded.failed',
                     (key, now, payload is None),
                 )
+            from app.market_history import capture
+            capture(db, accepted, now)
             return True
 
     def market_rows(self):

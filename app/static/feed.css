@@ -16,6 +16,10 @@
 .feed-search :is(input,select) { min-width: 0; margin-top: .25rem; color: var(--ink); font-size: 1rem; }
 .feed-search summary { width: fit-content; margin-top: .8rem; font-size: .9rem; color: var(--accent); }
 .feed-search .button { width: 100%; }
+.review-link { display: inline-block; margin-top: 1rem; font-size: .9rem; }
+#market-review { margin-top: 1rem; }
+#market-review table { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#market-review td { text-align: right; }
 @media (max-width: 46rem) {
   .search-line, .search-extra { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .search-term, .search-line .button { grid-column: 1/-1; }
