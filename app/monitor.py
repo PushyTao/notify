@@ -28,9 +28,13 @@ CREATE TRIGGER IF NOT EXISTS activity_video AFTER UPDATE OF status ON videos
  INSERT INTO activity(kind,ref) VALUES (CASE WHEN NEW.status='complete' THEN 'completed'
  WHEN NEW.transcript='' THEN 'asr_error' ELSE 'summary_error' END,NEW.id);
 END;
-CREATE TRIGGER IF NOT EXISTS activity_mail AFTER UPDATE OF status ON deliveries
+DROP TRIGGER IF EXISTS activity_mail;
+CREATE TRIGGER IF NOT EXISTS activity_mail_batch AFTER UPDATE OF status ON deliveries
  WHEN NEW.status != OLD.status AND NEW.status IN ('sent','retry','failed') BEGIN
- INSERT INTO activity(kind,ref) VALUES (CASE WHEN NEW.status='sent' THEN 'sent' ELSE 'mail_error' END,NEW.id);
+ INSERT INTO activity(kind,ref)
+ SELECT CASE WHEN NEW.status='sent' THEN 'sent' ELSE 'mail_error' END,NEW.id
+ WHERE OLD.status!='grouped' AND (NEW.status!='sent' OR
+        NOT EXISTS (SELECT 1 FROM daily_mail WHERE delivery_id=NEW.id));
 END;
 """
 

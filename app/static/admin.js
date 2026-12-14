@@ -27,6 +27,7 @@ const metrics = {
   failed: "处理失败视频",
 };
 const statuses = {
+  grouped: "等待合并投递",
   pending: "待处理", retry: "等待重试", processing: "处理中",
   failed: "失败", complete: "已完成", sent: "已发送", cancelled: "已取消",
 };

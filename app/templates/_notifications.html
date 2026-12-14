@@ -12,6 +12,11 @@
   <h2>个人通知偏好</h2>
   <form id="notify-preferences" method="post">
     <label class="form-field"><span>订阅者</span><select name="subscriber" required></select></label>
+    <div class="form-grid">
+      <label class="form-field"><span>发送方式</span><select name="mode"><option value="instant">即时发送</option><option value="daily">每日汇总</option></select></label>
+      <label class="form-field"><span>每日汇总时间（北京时间）</span><input name="at" type="time" value="18:00" required></label>
+    </div>
+    <p class="hint">发送方式和时间仅影响新入队的视频。每日汇总收录上次截止后处理完成的内容，无更新时不发送。</p>
     <label class="form-field"><span>邮件内容</span><select name="content"><option value="default">使用全站设置</option><option value="full">总结和全文</option><option value="summary">仅摘要</option></select></label>
     <label class="form-field"><span>仅接收命中以下任意词的视频（每行一个，留空接收所订阅博主的全部更新）</span><textarea name="keywords" rows="3"></textarea></label>
     <button class="button primary" type="submit" disabled>保存个人设置</button>

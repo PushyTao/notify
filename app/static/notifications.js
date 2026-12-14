@@ -5,12 +5,15 @@
   const options = byId("notify-options");
   const prefs = byId("notify-preferences");
   const selector = prefs.elements.subscriber;
+  statuses.grouped = "等待每日汇总";
   let data;
   let generation = 0;
 
   function fillPreferences() {
     const values = data.subscribers[selector.value] ?? {};
     prefs.elements.content.value = values.content ?? "default";
+    prefs.elements.mode.value = values.mode ?? "instant";
+    prefs.elements.at.value = values.at ?? "18:00";
     prefs.elements.keywords.value = (values.keywords || []).join("\n");
   }
   selector.addEventListener("change", fillPreferences);

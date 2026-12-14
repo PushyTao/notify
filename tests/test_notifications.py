@@ -114,3 +114,54 @@ def test_subject_template_summary_override_and_safe_highlighting(client, outbox)
         assert 'https://notify.example/records/1' in plain
         for text in (page.text, plain):
             assert ('原文 强势' in text) == (str(message['To']) == 'a@example.com')
+
+
+def daily_setup(client, monkeypatch):
+    from app import notifications
+    login(client)
+    assert client.put(API + '/1', json={'mode': 'daily', 'at': '17:30'}).is_success
+    db = client.app.state.store
+    with db.connect() as conn:
+        conn.execute("UPDATE subscribers SET enabled=0 WHERE id=2")
+        conn.execute("""INSERT INTO videos(video_id,author_id,author_name,title,transcript,published_at,url,media_url)
+                        VALUES('2',1,'甲','第二条','二',1700028001,'https://example.org/2','media'),
+                              ('3',2,'乙','禁止跨订阅','三',1700028002,'https://example.org/3','media')""")
+    monkeypatch.setattr(notifications, 'now', lambda: 1700028000)  # 2023-11-15 14:00:00 +08
+    task = worker(client)
+    assert all(task.step('videos') for _ in range(3))
+    assert db.one("SELECT next_run FROM deliveries WHERE status='pending'")['next_run'] == 1700040600
+    assert db.claim('deliveries', 'early', now=1700040599) is None
+    return task, db
+
+
+def test_daily_batches_only_due_subscribed_records(client, monkeypatch, outbox):
+    task, db = daily_setup(client, monkeypatch)
+    assert task.step('deliveries') and not task.step('deliveries')
+    assert len(outbox) == 1 and str(outbox[0]['To']) == 'a@example.com'
+    for part in outbox[0].iter_parts():
+        assert '第二条' in part.get_content() and 'Ai' in part.get_content()
+        assert '禁止跨订阅' not in part.get_content()
+    assert db.all('SELECT status FROM deliveries') == [{'status': 'sent'}, {'status': 'sent'}]
+    assert len(db.all("SELECT * FROM activity WHERE kind='sent'")) == 1
+
+
+def test_daily_retry_rechecks_each_record_and_releases_group(client, monkeypatch, outbox):
+    task, db = daily_setup(client, monkeypatch)
+    assert worker(client, type('Broken', (), {'send_email': lambda *a: 1 / 0})).step('deliveries')
+    assert not outbox and not task.step('deliveries')
+    assert client.put(API + '/1', json={'mode': 'daily', 'keywords': ['第二条']}).is_success
+    with db.connect() as conn:
+        conn.execute("UPDATE deliveries SET next_run=0 WHERE status='retry'")
+    assert task.step('deliveries') and len(outbox) == 1
+    assert db.all('SELECT status FROM deliveries ORDER BY video_id') == [{'status': 'cancelled'}, {'status': 'sent'}]
+    assert len(db.all("SELECT * FROM activity WHERE kind='sent'")) == 1
+    for part in outbox[0].iter_parts():
+        assert '第二条' in part.get_content() and 'Ai ' not in part.get_content()
+
+
+def test_last_daily_attempt_crash_leaves_no_stranded_rows(client, monkeypatch):
+    task, db = daily_setup(client, monkeypatch)
+    with db.connect() as conn:
+        conn.execute("UPDATE deliveries SET status='processing',attempts=5,lease_until=1 WHERE status='pending'")
+    assert not task.step('deliveries')
+    assert db.all('SELECT status FROM deliveries') == [{'status': 'failed'}, {'status': 'failed'}]

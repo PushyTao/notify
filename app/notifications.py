@@ -1,8 +1,9 @@
 """阅读重点和订阅者的通知偏好。"""
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 import json
 import re
+from time import time as now
 from typing import Annotated, Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -12,6 +13,7 @@ from markupsafe import Markup, escape
 from pydantic import Field, StringConstraints, field_validator
 
 from app.markdown import render_markdown
+from app.db import assert_owner
 from app.schemas import StrictModel, http_url
 
 ZONE = ZoneInfo('Asia/Shanghai')
@@ -44,12 +46,30 @@ class MailOptions(Keywords):
 
 class SubscriberOptions(Keywords):
     content: Literal['default', 'full', 'summary'] = 'default'
+    mode: Literal['instant', 'daily'] = 'instant'
+    at: str = Field(default='18:00', pattern=r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
 
 
 def init_db(db):
     db.execute("""CREATE TABLE IF NOT EXISTS notification_preferences (
                   subscriber_id INTEGER PRIMARY KEY REFERENCES subscribers(id) ON DELETE CASCADE,
                   value TEXT NOT NULL)""")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS daily_mail (
+            delivery_id INTEGER PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
+            leader INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+            due REAL NOT NULL, recipient TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS daily_leader ON daily_mail(leader);
+        CREATE INDEX IF NOT EXISTS daily_due ON daily_mail(due);
+        CREATE TRIGGER IF NOT EXISTS release_daily_mail AFTER UPDATE OF status ON deliveries
+        WHEN NEW.status='failed' AND EXISTS(SELECT 1 FROM daily_mail WHERE leader=NEW.id)
+        BEGIN
+            UPDATE deliveries SET status='failed',error=NEW.error,attempts=NEW.attempts
+            WHERE status='grouped' AND id IN (SELECT delivery_id FROM daily_mail WHERE leader=NEW.id);
+            DELETE FROM daily_mail WHERE leader=NEW.id;
+        END;
+    """)
 
 
 def options(store):
@@ -158,3 +178,69 @@ def mail_parts(record, cfg):
         style = 'normal' if label == '总结内容' else 'pre-wrap'
         html.append(f'<dt style="font-weight:bold">{label}</dt><dd style="white-space:{style}">{text}</dd>')
     return subject, plain, '<dl>' + ''.join(html) + '</dl>'
+
+
+def enqueue(db, subscriber, record):
+    prefs = preference(db, subscriber['id'])
+    if prefs.keywords and not matches(prefs.keywords, record):
+        return
+    due = 0
+    leader = None
+    if prefs.mode == 'daily':
+        current = datetime.fromtimestamp(now(), ZONE)
+        hour, minute = map(int, prefs.at.split(':'))
+        target = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        due = (target if target > current else target + timedelta(days=1)).timestamp()
+        leader = db.execute("""SELECT d.id FROM daily_mail m JOIN deliveries d ON d.id=m.delivery_id
+                               WHERE m.due=? AND d.subscriber_id=? AND d.status='pending'
+                               AND m.recipient=? AND m.leader=d.id""",
+                            (due, subscriber['id'], subscriber['email'])).fetchone()
+    delivery = db.execute("""INSERT OR IGNORE INTO deliveries(video_id,subscriber_id,email,status,next_run)
+                             VALUES(?,?,?,?,?) RETURNING id""", (record['id'], subscriber['id'], subscriber['email'],
+                             'grouped' if leader else 'pending', due)).fetchone()
+    if due and delivery:
+        db.execute('INSERT INTO daily_mail(delivery_id,leader,due,recipient) VALUES(?,?,?,?)',
+                   (delivery['id'], (leader or delivery)['id'], due, subscriber['email']))
+
+
+def deliver_daily(store, settings, delivery, sender):
+    # 仅首条记录由 Worker 领取租约。自动重试时保留同一批次，重新核对每条订阅。
+    batch = store.one('SELECT * FROM daily_mail WHERE delivery_id=?', (delivery['id'],))
+    if not batch:
+        return False
+    with store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        sub = db.execute('SELECT * FROM subscribers WHERE id=?', (delivery['subscriber_id'],)).fetchone()
+        if not sub:
+            return True
+        assert_owner(db, 'deliveries', delivery)
+        if not sub['enabled']:
+            db.execute("UPDATE deliveries SET status='pending',lease_owner=NULL,lease_until=0 WHERE id=?",
+                       (delivery['id'],))
+            return True
+        scope = json.loads(sub['author_ids'])
+        prefs = preference(db, sub['id'])
+        entries, updates = [], []
+        for row in db.execute("""SELECT v.*,m.delivery_id FROM daily_mail m JOIN deliveries d ON d.id=m.delivery_id
+                                 JOIN videos v ON d.video_id=v.id WHERE m.leader=? AND d.subscriber_id=?
+                                 ORDER BY v.published_at,v.id""", (delivery['id'], sub['id'])):
+            allowed = (sub['email'] == batch['recipient'] and row['status'] == 'complete'
+                       and (not scope or row['author_id'] in scope)
+                       and (not prefs.keywords or matches(prefs.keywords, row)))
+            if allowed:
+                entries.append(dict(row))
+            updates.append(('sent' if allowed else 'cancelled', '' if allowed else '收件地址或订阅范围变更',
+                            delivery['attempts'], row['delivery_id']))
+    if entries:
+        day = datetime.fromtimestamp(batch['due'], ZONE).date().isoformat()
+        digest = {'video_id': f"daily-{delivery['id']}-{day}", 'entries': entries, 'day': day}
+        sender(sub['email'], digest, {**settings.get('smtp'), 'options': mail_options(store, prefs)})
+    with store.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        assert_owner(db, 'deliveries', delivery)
+        if entries:
+            db.execute("INSERT INTO activity(kind,ref) VALUES('sent',?)", (delivery['id'],))
+        db.executemany("""UPDATE deliveries SET status=?,error=?,attempts=?,lease_owner=NULL,lease_until=0
+                          WHERE id=?""", updates)
+        db.execute('DELETE FROM daily_mail WHERE leader=?', (delivery['id'],))
+    return True

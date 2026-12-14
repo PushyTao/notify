@@ -73,13 +73,11 @@ class Service:
             for subscriber in db.execute('SELECT * FROM subscribers WHERE enabled=1').fetchall():
                 authors = json.loads(subscriber['author_ids'])
                 if not authors or video['author_id'] in authors:
-                    words = notifications.preference(db, subscriber['id']).keywords
-                    if words and not notifications.matches(words, content):
-                        continue
-                    db.execute('INSERT OR IGNORE INTO deliveries(video_id,subscriber_id,email) VALUES(?,?,?)',
-                               (video['id'], subscriber['id'], subscriber['email']))
+                    notifications.enqueue(db, subscriber, content)
 
     def deliver(self, delivery, sender):
+        if notifications.deliver_daily(self.store, self.settings, delivery, sender):
+            return
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             subscriber = db.execute('SELECT * FROM subscribers WHERE id=?', (delivery['subscriber_id'],)).fetchone()

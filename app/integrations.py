@@ -724,8 +724,17 @@ def send_email(recipient: str, record: dict, settings: dict) -> None:
         target = Address(addr_spec=_text(recipient))
         if not sender.domain or not target.domain:
             raise ValueError
-        url = str(_web_url(record.get('url'), '原视频链接'))
-        subject, plain, html = mail_parts({**record, 'url': url}, settings.get('options') or MailOptions())
+        cfg = settings.get('options') or MailOptions()
+        parts = []
+        for entry in record.get('entries', [record]):
+            url = str(_web_url(entry.get('url'), '原视频链接'))
+            parts.append(mail_parts({**entry, 'url': url}, cfg))
+        if 'entries' in record:
+            subject = f"长虹 · 每日汇总 {record['day']}（{len(parts)} 条）"
+            plain = '\n\n--------------------\n\n'.join(p[1] for p in parts)
+            html = '<hr>'.join(p[2] for p in parts)
+        else:
+            subject, plain, html = parts[0]
         message = EmailMessage()
         message['From'], message['To'] = sender, target
         message['Subject'] = subject
