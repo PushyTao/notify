@@ -9,6 +9,7 @@
 <script src="/static/identities.js?v={{ asset_versions.get('identities.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
 <script src="/static/failover.js?v={{ asset_versions.get('failover.js', 'dev') }}" defer></script>
+<script src="/static/notifications.js?v={{ asset_versions.get('notifications.js', 'dev') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
 <button type="button" class="button compact" id="logout" disabled>退出</button>
@@ -116,6 +117,7 @@
     <h2>订阅者列表</h2>
     <div id="subscriber-list" class="item-list"></div>
   </section>
+  {% include '_notifications.html' %}
 </section>
 
 <section class="admin-content" role="tabpanel" id="models" aria-labelledby="tab-models" tabindex="0" hidden>

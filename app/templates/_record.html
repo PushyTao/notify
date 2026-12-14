@@ -5,10 +5,10 @@
       <dt>更新时间</dt><dd>{{ record.published_at | datetime }}</dd>
     </div>
     <div class="record-field metadata">
-      <dt>博主名称</dt><dd>{{ record.author_name }}</dd>
+      <dt>博主名称</dt><dd>{{ record.author_name }}{% if record.important %} <span class="badge">重点</span>{% endif %}</dd>
     </div>
     <div class="record-field summary">
-      <dt>总结内容</dt><dd class="prose markdown">{{ record.summary | markdown }}</dd>
+      <dt>总结内容</dt><dd class="prose markdown">{{ record.summary_html if record.summary_html is defined else record.summary | markdown }}</dd>
     </div>
     <div class="record-field">
       <dt>内容全文</dt>

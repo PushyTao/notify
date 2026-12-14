@@ -101,6 +101,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
     identities.install(app,store,settings,admin)
     from app import failover
     failover.install(app,store,settings,admin)
+    from app import notifications
+    notifications.install(app,store,admin)
 
     @app.get('/healthz')
     def health():
@@ -140,6 +142,7 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         pages = max(1, (total + 9) // 10)
         page = min(page, pages)
         records = store.all(f'SELECT id,author_name,published_at,title,url,transcript,summary FROM videos WHERE {condition} ORDER BY published_at DESC,id DESC LIMIT 10 OFFSET ?', params + [(page - 1)*10])
+        notifications.decorate(records, store, request)
         return templates.TemplateResponse(request, 'index.html', {'records':records,'authors':store.all('SELECT id,name FROM authors ORDER BY name'), 'page':page,'pages':pages,'total':total,'author_id':author_id or ''})
 
     @app.get('/records/{id}')
@@ -147,6 +150,7 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         row = store.one("SELECT id,author_name,published_at,title,url,transcript,summary FROM videos WHERE id=? AND status='complete'", (id,))
         if not row:
             raise HTTPException(404, '记录不存在')
+        notifications.decorate([row], store, request)
         return templates.TemplateResponse(request, 'record.html', {'record':row})
 
     @app.get('/admin')

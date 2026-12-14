@@ -73,6 +73,8 @@ class Store:
             init_db(db)
             from app import failover
             failover.init_db(db)
+            from app import notifications
+            notifications.init_db(db)
 
     @contextmanager
     def connect(self):
