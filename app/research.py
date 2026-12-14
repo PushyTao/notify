@@ -98,6 +98,9 @@ def history(store,author=None,sector='',page=1):
 
 
 def install(app,store,admin,templates):
+    from app import digest
+    digest.install(app,store,admin)
+
     @app.get('/api/admin/research',dependencies=[Depends(admin)])
     def view():
         return {'policy':Policy(**read(store,'research',{})).model_dump(),
@@ -122,8 +125,13 @@ def install(app,store,admin,templates):
 
 
 def run(store,settings,stop):
+    from app import digest
     while not stop.is_set():
         busy = False
+        try:
+            digest.publish(store,settings,time.time())
+        except Exception as exc:
+            logging.error('财经日报失败 %s',type(exc).__name__)
         try:
             busy = analyze(store,settings,time.time())
         except Exception as exc:
