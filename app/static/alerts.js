@@ -13,6 +13,7 @@
       }
       const data=await request("/api/admin/monitor");
       const errors=Object.values(data.issues || {});
+      if (data.channel_error) errors.push("机器人告警失败，请检查群机器人地址和安全设置");
       if (!data.fresh) errors.unshift("未收到监控心跳，请确认 monitor 服务已启动。以下为上次巡检结果");
       if (data.mail_error) errors.push("告警或日报发送失败，请检查 SMTP");
       const status=errors.join(" · ") || "监控正常";

@@ -151,10 +151,13 @@ def observe(store, settings, now, probes=probes):
 
 
 def status(store, now):
+    from app.channels import failures
     data = read(store,'snapshot',{})
     fresh = 0 <= now-data.get('at',0) < 120 and bool(data)
     mail_error=bool(read(store,'alert_failure') or read(store,'report_failure'))
-    return {'ok':fresh and not data.get('issues') and not mail_error, 'fresh':fresh,'mail_error':mail_error}
+    failed = failures(store)
+    return {'ok':fresh and not data.get('issues') and not mail_error and not failed,
+            'fresh':fresh,'mail_error':mail_error,'channel_error':bool(failed)}
 
 
 def main():
@@ -170,6 +173,8 @@ def main():
         try:
             from app.alerts import daily, dispatch
             snapshot=observe(store,settings,time.time())
+            from app.channels import notify
+            notify(store,settings,snapshot['issues'],time.time())
             dispatch(store,settings,snapshot['issues'],time.time())
             daily(store,settings,snapshot,snapshot['at'])
         except Exception as exc:

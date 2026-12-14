@@ -10,3 +10,14 @@
   </form>
   <p id="alert-status" class="hint"></p>
 </section>
+<section class="panel">
+  <h2>群机器人告警</h2>
+  <p class="hint">仅向管理员群发送故障和恢复状态，与 SMTP 独立。填入完整 Webhook 后启用，留空保留。飞书仅支持免签机器人。</p>
+  <form id="channel-form" method="post">
+    {% for key, title in [('wechat','企业微信'),('feishu','飞书')] %}
+    <label class="form-field">{{ title }} Webhook<input name="{{ key }}" type="password" autocomplete="new-password" maxlength="256"></label>
+    <label class="switch"><input type="checkbox" id="remove-{{ key }}">移除{{ title }}机器人</label>
+    {% endfor %}
+    <button class="button primary" type="submit">保存告警渠道</button>
+  </form>
+</section>
