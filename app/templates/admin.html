@@ -6,6 +6,7 @@
 <script src="/static/asr.js?v={{ asset_versions.get('asr.js', 'dev') }}" defer></script>
 <script src="/static/admin.js?v={{ asset_versions.get('admin.js', 'dev') }}" defer></script>
 <script src="/static/alerts.js?v={{ asset_versions.get('alerts.js', 'dev') }}" defer></script>
+<script src="/static/identities.js?v={{ asset_versions.get('identities.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
 <script src="/static/failover.js?v={{ asset_versions.get('failover.js', 'dev') }}" defer></script>
 {% endblock %}
@@ -168,6 +169,7 @@
       {{ config_button('导入 Cookie') }}
     </form>
   </section>
+  {% include '_identities.html' %}
   <section class="panel">
     <h2>语音转写</h2>
     <form id="asr-form" method="post">

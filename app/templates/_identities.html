@@ -1,0 +1,10 @@
+<section class="panel">
+  <h2>抖音身份检查</h2>
+  <p class="hint">使用上方已保存的采集身份。监控每 6 小时读取 DTK 状态，并对一位已启用的自部署博主实际查询一条作品，不写入视频。更换主身份或采集地址后请重新确认。</p>
+  <form id="identity-form" method="post">
+    <label class="switch"><input type="checkbox" name="enabled">启用身份检查及到期前 7、3、1 天提醒</label>
+    <p class="hint">到期时间由 DTK 提供。接收邮件需启用故障与恢复通知。</p>
+    <button type="submit" class="button primary">保存身份检查</button>
+  </form>
+  <div id="identity-status" aria-live="polite"></div>
+</section>

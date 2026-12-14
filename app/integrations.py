@@ -32,6 +32,10 @@ from app.dtk_tasks import DtkRequest
 class IntegrationError(RuntimeError):
     """A diagnostic safe to persist and display to administrators."""
 
+    def __init__(self, message, *, code=None):
+        super().__init__(message)
+        self.code = code
+
 
 class DtkTaskPending(IntegrationError):
     """DTK 已接受请求，暂未取得最终结果。"""
@@ -148,7 +152,7 @@ def _json_request(method, url, label, *, timeout=HTTP_SECONDS, dtk=False, **kwar
                     if status == 404 and code == 'TASK_NOT_FOUND':
                         raise _DtkTaskMissing('DTK 任务不存在或结果已过期')
                     summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-                    raise IntegrationError(summary or f'{label}返回 HTTP {status}')
+                    raise IntegrationError(summary or f'{label}返回 HTTP {status}', code=code)
                 return status, payload
     except httpx.TimeoutException:
         raise IntegrationError(f'{label}连接或响应超时') from None
@@ -160,7 +164,7 @@ def _dtk_data(payload):
     if payload.get('success') is not True or payload.get('error') is not None or not isinstance(payload.get('data'), dict):
         code = _object(payload.get('error')).get('code')
         message = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-        raise IntegrationError(message or 'DTK 未返回有效采集结果')
+        raise IntegrationError(message or 'DTK 未返回有效采集结果', code=code)
     return payload['data']
 
 
@@ -209,7 +213,8 @@ def _dtk_fetch(settings, route, params, headers):
         settings['_dtk_started'] = request.started
     if not request.task_id:
         try:
-            status, payload = _json_request('GET', endpoint, 'DTK 采集', dtk=True, headers=headers, params=params)
+            status, payload = _json_request('GET', endpoint, 'DTK 采集', dtk=True, headers=headers, params=params,
+                                            timeout=settings.get('_submit_timeout', HTTP_SECONDS))
             data = _dtk_data(payload)
             if status != 202:
                 return data, _object(payload.get('meta'))
@@ -239,7 +244,7 @@ def _dtk_fetch(settings, route, params, headers):
             request.finish()
             code = _object(task.get('error')).get('code')
             summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-            raise IntegrationError(summary or 'DTK 采集任务未成功')
+            raise IntegrationError(summary or 'DTK 采集任务未成功', code=code)
         if state not in ('queued', 'running'):
             raise DtkTaskPending('DTK 采集任务状态未知')
         sleep(max(0, min(interval, deadline - monotonic())))
@@ -254,6 +259,30 @@ def _dtk_page(settings, params, headers):
     if type(data.get('has_more')) is not bool or (data['has_more'] and not _text(data.get('cursor'))):
         raise IntegrationError('DTK 分页响应格式无效')
     return data.get('items'), data.get('cursor') if data['has_more'] else None
+
+
+def identity_profile(settings, identity):
+    url = _endpoint(settings['base_url'], '/api/v1/admin/identities', 'DTK 地址')
+    _, result = _json_request('GET', url, 'DTK 身份查询', dtk=True, timeout=4,
+                              headers=_credential(settings['api_key'], dtk=True),
+                              params={'identity_id': identity, 'platform': 'douyin', 'limit': 1})
+    rows = result.get('data')
+    if result.get('success') is not True or result.get('error') or not isinstance(rows, list):
+        raise IntegrationError('DTK 身份返回格式无效')
+    if not rows:
+        return None
+    row = _object(rows[0])
+    if row.get('id') != identity or row.get('platform') != 'douyin':
+        raise IntegrationError('DTK 未返回指定抖音身份')
+    return row
+
+
+def check_identity(settings, identity, source_id):
+    params = {'wait': 0, 'identity': identity, 'sec_user_id': source_id, 'count': 1, 'refresh': 'true'}
+    options = {**settings, 'dtk_timeout_seconds': 2, '_submit_timeout': 4}
+    rows, _ = _dtk_page(options, params, _credential(settings['api_key'], dtk=True))
+    if not isinstance(rows, list):
+        raise IntegrationError('DTK 未返回作品列表')
 
 
 def _dtk_post(raw, author):

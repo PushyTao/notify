@@ -93,6 +93,9 @@ def observe(store, settings, now, probes=probes):
     issues = {}
     from app.alerts import problems
     issues.update(problems(store,now))
+    from app.identities import sample
+    values['identity'], identity_issues = sample(store, settings, now)
+    issues.update(identity_issues)
     for key, name in [('redis','Redis'),('postgres','PostgreSQL'),('dtk','DTK 采集服务'),('persistence','Redis 持久化')]:
         if values.get(key) is False:
             issues[key] = name+' 异常'
