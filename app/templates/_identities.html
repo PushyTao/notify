@@ -3,6 +3,11 @@
   <p class="hint">使用上方已保存的采集身份。监控每 6 小时读取 DTK 状态，并对一位已启用的自部署博主实际查询一条作品，不写入视频。更换主身份或采集地址后请重新确认。</p>
   <form id="identity-form" method="post">
     <label class="switch"><input type="checkbox" name="enabled">启用身份检查及到期前 7、3、1 天提醒</label>
+    <label class="form-field"><span>已获授权的 DTK 备用身份 UUID（每行一个，最多 5 个）</span>
+      <textarea name="backups" rows="3" maxlength="240" spellcheck="false"></textarea>
+    </label>
+    <label class="switch"><input type="checkbox" name="auto_switch">登录失效后按顺序切换到已验证的备用身份</label>
+    <p class="hint">限流、平台拒绝或网络错误不会触发切换。主身份恢复后优先使用。</p>
     <p class="hint">到期时间由 DTK 提供。接收邮件需启用故障与恢复通知。</p>
     <button type="submit" class="button primary">保存身份检查</button>
   </form>

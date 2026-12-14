@@ -205,6 +205,11 @@ def import_cookie(settings):
 
 
 def _dtk_fetch(settings, route, params, headers):
+    from app.identities import collect
+    return collect(settings, params, lambda selected: _dtk_request(settings, route, selected, headers))
+
+
+def _dtk_request(settings, route, params, headers):
     base = settings.get('base_url')
     endpoint = _endpoint(base, route, 'DTK 地址')
     request = DtkRequest(settings.get('_store'), endpoint, params)

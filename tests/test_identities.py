@@ -117,3 +117,64 @@ def test_no_expiry_guess_or_probe_of_disabled_author(client, monkeypatch):
     state.settings.save('collector', {'base_url': 'https://changed.example'})
     mock_dtk(monkeypatch, lambda _: pytest.fail('configuration belongs to a different DTK service'))
     assert sample(state.store, state.settings, NOW + DAY) == ({}, {})
+
+
+@pytest.mark.parametrize('ids', [[PRIMARY], [SPARE, SPARE], ['not-an-id'], []])
+def test_switch_requires_distinct_authorized_backups(client, ids):
+    login(client)
+    assert client.put(URL, json={'enabled': True, 'auto_switch': True, 'backups': ids}).status_code == 422
+
+
+@pytest.mark.parametrize('code,switch', [('IDENTITY_LOGIN_REQUIRED', True), ('RATE_LIMITED', False),
+                                         ('UPSTREAM_RISK_CONTROL', False), ('IDENTITY_POOL_EXHAUSTED', False),
+                                         ('FORBIDDEN_SCOPE', False)])
+def test_only_confirmed_login_failure_switches_to_verified_backup(client, monkeypatch, code, switch):
+    from app import integrations, identities
+    login(client)
+    assert client.put(URL, json={'enabled': True, 'auto_switch': True, 'backups': [SPARE]}).is_success
+    state = client.app.state
+    calls = []
+
+    def handler(request):
+        params = request.url.params
+        if request.url.path == '/api/v1/admin/identities':
+            return ok([profile(None, params['identity_id'])])
+        identity = params['identity']
+        if not params.get('refresh'):
+            calls.append(identity)
+            if identity == PRIMARY:
+                return httpx.Response(503, json={'success': False, 'error': {'code': code, 'message': 'private'}})
+        return ok({'items': [], 'has_more': False})
+
+    mock_dtk(monkeypatch, handler)
+    for when in (NOW, NOW+30):
+        identities.sample(state.store, state.settings, when)
+    options = {**state.settings.get('collector'), '_store': state.store}
+    author = state.store.one('SELECT * FROM authors')
+    if switch:
+        assert integrations.fetch_posts(author, options) == []
+        assert integrations.fetch_posts(author, options) == []
+        assert calls == [PRIMARY, SPARE, SPARE]
+        assert client.get(URL).json()['active'] == SPARE
+    else:
+        with pytest.raises(integrations.IntegrationError):
+            integrations.fetch_posts(author, options)
+        assert calls == [PRIMARY]
+    assert state.settings.get('collector')['identity_id'] == PRIMARY
+
+
+def test_revoking_policy_during_live_check_discards_response(client, monkeypatch):
+    from app.identities import sample
+    login(client)
+    state = client.app.state
+    assert client.put(URL, json={'enabled': True, 'backups': [SPARE]}).is_success
+
+    def handler(request):
+        if request.url.path == '/api/v1/admin/identities':
+            assert client.put(URL, json={'enabled': False}).is_success
+            return ok([profile(None)])
+        pytest.fail('authorization was revoked before probing')
+
+    mock_dtk(monkeypatch, handler)
+    assert sample(state.store, state.settings, NOW) == ({}, {})
+    assert client.get(URL).json()['rows'] == []
