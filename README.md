@@ -2,14 +2,13 @@
 
 自部署的抖音视频更新订阅应用：定时检测多个博主，获取视频语音全文，使用可配置 AI 模型总结，保存阅读记录并逐人发送邮件。
 
-前台和邮件固定展示：**更新时间 → 博主名称 → 总结内容 → 内容全文 → 原视频标题 → 原视频链接**。更新时间为视频原始发布时间，统一显示北京时间，记录按新到旧排序。
+前台和默认全文邮件依次展示：**更新时间 → 博主名称 → 总结内容 → 内容全文 → 原视频标题 → 原视频链接**。更新时间为视频原始发布时间，统一显示北京时间，记录按新到旧排序。
 
 已有服务启动成功时，从 [初始化 DTK](#5-初始化-dtk-采集服务) 和 [后台配置](#6-配置后台并验证一次完整通知) 继续；遇到问题查看 [常见问题](#常见问题与排查)。日常维护见 [更新步骤](#7-停止恢复和更新) 和 [备份步骤](#8-备份)。
 
 ## 功能
 
-- [独立监控与故障、恢复告警](docs/monitor.md)（已有部署请先添加 monitor 服务）。
-
+- [独立监控与故障、恢复告警](docs/monitor.md)。已有部署请先添加 `monitor` 服务。
 - 多博主监测、单独启停、检查间隔、可选首次补抓最近 N 条。
 - 自部署 DTK 采集和第三方通用 JSON API；各博主独立选择，不自动切换付费服务。
 - 本地 CPU faster-whisper、通用语音转写 API，以及小米 MiMo-V2.5-ASR；后台可切换。
@@ -21,6 +20,21 @@
 - 顶部吸顶行情栏：沪深 A 股累计成交额、七个指数和证券/银行/半导体板块，与上一交易日同期比较；支持卡片拖动排序和横向滚动，详见 [行情数据与口径](docs/market.md)。
 - 密码后台 `/admin`，前台没有登录按钮；会话鉴权、CSRF 校验、登录限速、加密保存密钥。
 - SQLite 持久化、去重、分阶段重试、租约与心跳、后台任务状态和手动重试。
+
+## 升级后先看这里
+
+旧版部署请先备份，按 [监控升级步骤](docs/monitor.md#已有完整采集版升级) 合并对应的 `monitor` 配置。保留已有密钥、镜像设置、端口和挂载路径。监控进程不监听外部端口，状态通过 Web 提供的 `/healthz/monitor` 访问。
+
+| 想做什么 | 入口和说明 |
+| --- | --- |
+| 发现漏采、查明故障 | 后台「概览」查看最新监控时间、Redis 队列、DTK 待处理数、最近采集和发信统计。参见 [诊断和升级](docs/ops.md) |
+| 及时收到故障和恢复提醒 | 后台「设置」配置管理员邮箱、运行日报或群机器人。参见 [告警设置](docs/monitor.md) |
+| 减少重复任务或切换身份 | 按 [DTK 配置](docs/dtk-queue.md) 检查归档、超时和备用身份。使用 [Redis 巡检和恢复工具](docs/redis.md) 时先备份 |
+| 恢复漏掉的视频和邮件 | 后台「任务」按日期 [补抓和选择性补发](docs/replay.md)，另可按博主和日期导出 CSV 或 JSON |
+| 处理模型服务中断 | 配置 [备用总结模型和本地转写](docs/failover.md)。后台「概览」可按模型 ID 填写单价，查看当月调用和费用估算 |
+| 订阅重点消息和每日汇总 | 后台「订阅者」设置 [关键词、邮件内容与发送时间](docs/notifications.md)。已有订阅默认即时发送全文 |
+| 对比博主观点和发布时行情 | 查看 [观点复盘和财经日报](docs/research.md)、[历史行情与收盘对比](docs/market-review.md)。新增 AI 分析需手动开启 |
+| 定时备份并演练恢复 | 在宿主机按 [备份说明](docs/backup.md) 配置定时任务。仅启动容器不会创建宿主机定时任务 |
 
 ## 拉取镜像部署（推荐）
 
@@ -35,7 +49,7 @@ docker version
 docker compose version
 ```
 
-以下命令除 SSH 隧道外，均在服务器 Bash 终端执行，使用有 Docker 权限的用户。完整版本包含长虹 Web/Worker、DTK 采集 API/Worker、数据库迁移、PostgreSQL 和 Redis。首次拉取镜像需要磁盘空间，本地语音转写还需预留数 GB 可用内存。
+以下命令除 SSH 隧道外，均在服务器 Bash 终端执行，使用有 Docker 权限的用户。完整版本包含长虹 Web、Worker 和 Monitor、DTK 采集 API/Worker、数据库迁移、PostgreSQL 和 Redis。首次拉取镜像需要磁盘空间，本地语音转写还需预留数 GB 可用内存。
 
 | 端口 | 用途 | 是否开放公网 |
 | --- | --- | --- |
@@ -67,7 +81,7 @@ chmod 600 compose.yaml
 | 模板 | 适用情况 |
 | --- | --- |
 | [完整采集版](deploy/compose.full.yaml) | 推荐，包含长虹和 DTK，无需另外克隆采集服务仓库 |
-| [简版](deploy/compose.image.yaml) | 已有采集服务或使用第三方 API，仅启动长虹 Web/Worker |
+| [简版](deploy/compose.image.yaml) | 已有采集服务或使用第三方 API，仅启动长虹 Web、Worker 和 Monitor |
 
 使用简版时，将下载地址中的 `compose.full.yaml` 换成 `compose.image.yaml`。两份模板不要在同一个 Compose 项目中同时启动。已有部署不要直接用空模板覆盖自己的配置；旧版独立 DTK 的数据卷不会自动迁入完整模板，已有 DTK 建议使用简版并配置可达的服务地址。
 
@@ -222,7 +236,7 @@ DTK 中如需填写代理，应使用 DTK 容器能够访问的代理地址。�
 
 Cookie 失效后需重新导入。不要把 Cookie、API Key 或已填写密码的 YAML 提交到公开仓库。
 
-简版不包含 DTK，跳过上述初始化，填写 Web/Worker 容器能够访问到的现有采集地址即可。容器里的 `localhost` 不是服务器宿主机。第三方 API 须符合 [服务接入文档](docs/providers.md) 中的接口契约。
+简版不包含 DTK，跳过上述初始化，填写 Web、Worker 和 Monitor 容器能够访问到的现有采集地址即可。容器里的 `localhost` 不是服务器宿主机。第三方 API 须符合 [服务接入文档](docs/providers.md) 中的接口契约。
 
 ### 6. 配置后台并验证一次完整通知
 
@@ -292,12 +306,14 @@ docker compose logs -f --tail=100 worker
 
 ### 7. 停止、恢复和更新
 
+以下命令适用于已包含 `monitor` 的模板。旧部署先按 [已有完整采集版升级](docs/monitor.md#已有完整采集版升级) 合并配置。需要升级前自动备份和异常回退时，参见 [宿主机运维](docs/ops.md)。
+
 以下命令均在当前部署目录执行：
 
 ```bash
 # 查看状态和日志
 docker compose ps -a
-docker compose logs --tail=100 web worker
+docker compose logs --tail=100 web worker monitor
 
 # 停止服务，保留数据
 docker compose stop
@@ -310,8 +326,8 @@ docker compose up -d --wait
 
 ```bash
 cd /data/changhong
-docker compose pull init-data web worker
-docker compose up -d --no-deps --wait web worker
+docker compose pull init-data web worker monitor
+docker compose up -d --no-deps --wait web worker monitor
 docker compose ps -a
 ```
 
@@ -382,7 +398,7 @@ docker compose exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -
 
 ```bash
 docker compose ps -a
-docker compose logs --tail=100 web worker
+docker compose logs --tail=100 web worker monitor
 docker compose logs --tail=100 collector collector-worker
 docker compose exec worker python -m app.worker --healthcheck
 docker compose images
@@ -409,13 +425,13 @@ docker compose ps
 - 后台：`http://服务器IP:8888/admin`
 - 初始密码：查看自己生成的 `.env` 中的 `ADMIN_PASSWORD`。
 - `APP_PORT` 控制宿主端口；`BIND_HOST=127.0.0.1` 可将应用仅绑定本机。
-- 默认仅启动应用 Web/Worker，尚未配置采集、模型、SMTP 时不会产生真实记录或通知。
+- 默认仅启动应用 Web、Worker 和 Monitor，尚未配置采集、模型、SMTP 时不会产生真实记录或通知。
 
-Web 和 Worker 共用主机目录 `/data/changhong/app`，可在 `.env` 中用 `CHANGHONG_DATA_DIR` 指定其他根目录。`init-data` 自动初始化目录权限，业务容器使用非 root 用户，转写模型缓存也保存在映射目录中。已有旧命名卷安装需先按 [迁移说明](docs/docker-storage.md) 迁移。首次下载模型需要访问 Hugging Face；下载耗时和识别速度取决于网络及 CPU。
+Web、Worker 和 Monitor 共用主机目录 `/data/changhong/app`，可在 `.env` 中用 `CHANGHONG_DATA_DIR` 指定其他根目录。`init-data` 自动初始化目录权限，业务容器使用非 root 用户，转写模型缓存也保存在映射目录中。已有旧命名卷安装需先按 [迁移说明](docs/docker-storage.md) 迁移。首次下载模型需要访问 Hugging Face；下载耗时和识别速度取决于网络及 CPU。
 
 ## 源码部署的采集接入和首次配置
 
-**仓库根目录的源码构建 Compose 默认只有两个应用容器，不包含 DTK。** 请按 [服务接入文档](docs/providers.md) 部署固定版本 DTK，并使用配套的 `deploy/notify.collector.yaml` 将两个项目连接到同一内部网络。上面的完整镜像部署 YAML 已包含这些服务，无需重复部署。该文档也定义第三方接口的完整请求与响应格式。
+**仓库根目录的源码构建 Compose 默认只有三个常驻应用容器，不包含 DTK。** 请按 [服务接入文档](docs/providers.md) 部署固定版本 DTK，并使用配套的 `deploy/notify.collector.yaml` 将两个项目连接到同一内部网络。上面的完整镜像部署 YAML 已包含这些服务，无需重复部署。该文档也定义第三方接口的完整请求与响应格式。
 
 后台按以下顺序配置：
 
@@ -446,7 +462,7 @@ Web 和 Worker 共用主机目录 `/data/changhong/app`，可在 `.env` 中用 `
 本节命令针对从源码构建的安装；镜像部署请使用前文的更新和备份步骤。
 
 ```bash
-docker compose logs --tail=100 web worker
+docker compose logs --tail=100 web worker monitor
 docker compose exec worker python -m app.worker --healthcheck
 ```
 
@@ -482,7 +498,11 @@ uv sync --extra dev --extra asr
 uv run --env-file .env --extra asr uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8080
 # 另一个终端，使用相同配置
 uv run --env-file .env --extra asr python -m app.worker
+# 第三个终端，使用相同配置启动独立监控
+uv run --env-file .env --extra asr python -m app.monitor
+# 在开发终端运行回归测试
 uv run --extra dev pytest -q
+node --test tests/*.test.cjs
 ```
 
 `requirements.lock` 是 Docker 安装的带哈希生产依赖锁；`uv.lock` 用于开发解析。更新依赖后重新执行：

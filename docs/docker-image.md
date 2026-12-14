@@ -13,7 +13,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | [compose.full.yaml](../deploy/compose.full.yaml) | 推荐：长虹 + DTK 采集 API/Worker + PostgreSQL + Redis，自动迁移数据库 |
-| [compose.image.yaml](../deploy/compose.image.yaml) | 仅长虹 Web/Worker；用于已有采集服务或第三方 API |
+| [compose.image.yaml](../deploy/compose.image.yaml) | 仅长虹 Web、Worker 和 Monitor；用于已有采集服务或第三方 API |
 
 两份文件任选其一，**不要同时在同一 Compose 项目中启动**。它们默认使用 `douyin-notify` 项目名，但现在改为绑定 `/data/changhong` 下的主机目录，**不会自动读取旧命名卷**。已有部署必须先按 [存储与迁移说明](docker-storage.md) 备份、停机、复制数据，再切换 YAML。旧版分开部署的 DTK 不属于该迁移范例，应继续使用原采集服务，或单独核实其卷名及数据库版本后迁移。
 
@@ -93,7 +93,7 @@ ssh -N -L 18000:127.0.0.1:8000 -L 18080:127.0.0.1:8888 user@server
 2. 长虹后台的采集设置填写 `http://collector:8000` 和该 API Key，先保存。
 3. 从同一已登录的抖音浏览器会话复制 Cookie、User-Agent，在长虹后台导入，确认得到身份 UUID。
 
-简版不包含 `collector`，需填写 Web/Worker 能访问到的现有采集地址。单机另一 Compose 项目可显式接入其网络；不能将容器中的 `localhost` 当作宿主机地址。第三方 API 须符合 [接口契约](providers.md#第三方-json-采集)，不是任意接口地址都能直接接入。
+简版不包含 `collector`，需填写 Web、Worker 和 Monitor 能访问到的现有采集地址。单机另一 Compose 项目可显式接入其网络；不能将容器中的 `localhost` 当作宿主机地址。第三方 API 须符合 [接口契约](providers.md#第三方-json-采集)，不是任意接口地址都能直接接入。
 
 ## 5. 配置 AI、邮件和博主
 
@@ -108,16 +108,16 @@ ssh -N -L 18000:127.0.0.1:8000 -L 18080:127.0.0.1:8888 user@server
 ## 更新、日志与停止
 
 ```bash
-docker compose logs -f --tail=100 web worker
+docker compose logs -f --tail=100 web worker monitor
 docker compose stop
 docker compose up -d --wait
 ```
 
-默认使用 latest。等待 GitHub Actions 发布成功，升级前备份，然后在已运行的部署中只更新长虹：
+默认使用 latest。等待 GitHub Actions 发布成功并完成备份。旧版 YAML 请先按 [监控升级步骤](monitor.md) 添加 monitor，再在已运行的部署中更新长虹。
 
 ```bash
-docker compose pull init-data web worker
-docker compose up -d --no-deps --wait web worker
+docker compose pull init-data web worker monitor
+docker compose up -d --no-deps --wait web worker monitor
 ```
 
 `pull` 后必须 `up` 才会启用新代码。此更新命令不顺带更新 DTK、PostgreSQL 和 Redis。首次启动或整套停止后恢复，应使用不带 `--no-deps` 的 `docker compose up -d --wait`。需要固定镜像时，在同目录 `.env` 设置数字版本，例如 `NOTIFY_IMAGE=pushytao/notify:0.1.3`。保留已填写的 YAML，不要用空模板覆盖。
