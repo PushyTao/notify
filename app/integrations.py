@@ -22,6 +22,7 @@ from threading import BoundedSemaphore, Thread
 from time import monotonic, sleep
 from uuid import UUID
 import wave
+from app.usage import record as record_usage
 
 import httpx
 
@@ -598,6 +599,7 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
                     'input_audio': {'data': 'data:audio/wav;base64,' + encoded}}]}],
                 'asr_options': {'language': language or 'auto'},
             })
+            record_usage(model,result,seconds=len(frames)/32000)
             choices = result.get('choices')
             choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
             text = _text(_object(choice.get('message')).get('content'))
@@ -644,11 +646,13 @@ def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
                 with wav.open('rb') as audio:
                     _, result = _json_request('POST', endpoint, '语音转写 API', timeout=90, headers=headers,
                                               data=data, files={'file': ('audio.wav', audio, 'audio/wav')})
+                record_usage(model,result,wav=wav)
                 transcript = _text(result.get('text')) if result.get('error') is None else ''
             else:
                 whisper = _whisper(model, _text(settings.get('cache_dir')) or None)
                 segments, _ = whisper.transcribe(str(wav), language=language, vad_filter=True)
                 transcript = '\n'.join(line for part in segments if (line := _text(part.text)))
+                record_usage(model,{},wav=wav)
     except IntegrationError:
         raise
     except Exception:
@@ -669,6 +673,7 @@ def _completion(model, instruction, message, output_limit=1000):
         'model': model_id, 'max_tokens': output_limit,
         'messages': [{'role': 'system', 'content': instruction}, {'role': 'user', 'content': message}],
     })
+    record_usage(model_id,payload)
     choices = payload.get('choices')
     choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
     result = _text(_object(choice.get('message')).get('content'))

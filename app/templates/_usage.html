@@ -1,0 +1,15 @@
+<details class="panel" id="model-usage">
+  <summary>本月模型用量与估算费用</summary>
+  <p class="hint">按北京时间统计已返回的请求，分段按次计。未返回用量的部分不估算 Token。相同模型 ID 使用同一费率，调整后重新估算当月费用。按量或时长计费时请把不用的单价填 0。</p>
+  <div class="item-list" id="usage-list"></div>
+  <form id="rate-form" method="post">
+    <label class="form-field">模型 ID<input name="model" list="used-models" maxlength="200" required></label>
+    <datalist id="used-models"></datalist>
+    <div class="form-grid">
+    {% for field,unit in [('input','输入每百万 Token'),('output','输出每百万 Token'),('minute','音频每分钟')] %}
+      <label class="form-field">{{ unit }}（元）<input type="number" name="{{ field }}" value="0" min="0" max="1000000" step="any" required></label>
+    {% endfor %}
+    </div>
+    <button type="submit" class="button">保存费率</button>
+  </form>
+</details>

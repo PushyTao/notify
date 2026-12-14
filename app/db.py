@@ -75,6 +75,8 @@ class Store:
             failover.init_db(db)
             from app import research
             research.init_db(db)
+            from app.usage import SCHEMA as usage_schema
+            db.executescript(usage_schema)
             from app.market_history import SCHEMA as history
             db.executescript(history)
             from app import notifications

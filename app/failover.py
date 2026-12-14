@@ -96,7 +96,9 @@ def _attempt(store, video, stage, name, model_id, fallback, call):
     with store.connect() as db:
         assert_owner(db, 'videos', video)
     try:
-        result = call()
+        from app.usage import metering
+        with metering(store,stage):
+            result = call()
         if not result or not result.strip():
             raise ValueError('模型未返回总结' if stage == 'summary' else '没有可识别的语音')
         error = None

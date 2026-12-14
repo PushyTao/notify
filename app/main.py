@@ -99,6 +99,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
     audit.install(app,store,admin)
     from app import releases
     releases.install(app,store,admin)
+    from app import usage
+    usage.install(app,store,admin)
     replay.install(app,store,settings,admin)
     from app import alerts
     alerts.install(app,store,admin)
@@ -311,7 +313,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         model['api_key'] = settings.decrypt(model['api_key'])
         start = time.monotonic()
         try:
-            test_model(model)
+            with usage.metering(store,'test'):
+                test_model(model)
         except Exception as exc:
             raise HTTPException(502, safe_error(exc)) from None
         return {'ok':True,'message':'模型连接成功','elapsed_ms':round((time.monotonic()-start)*1000)}
