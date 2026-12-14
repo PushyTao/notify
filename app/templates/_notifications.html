@@ -1,6 +1,9 @@
 <section class="panel">
-  <h2>重点关键词</h2>
+  <h2>重点关键词与邮件</h2>
   <form id="notify-options" method="post">
+    <label class="form-field"><span>邮件主题（可用 {author}、{date}、{title}）</span><input name="subject" required maxlength="200"></label>
+    <label class="form-field"><span>站点地址（可选，用于生成详情链接）</span><input name="site_url" type="url" placeholder="https://notify.example.com"></label>
+    <label class="form-field"><span>默认邮件内容</span><select name="content"><option value="full">总结和全文</option><option value="summary">仅摘要</option></select></label>
     <label class="form-field"><span>全站高亮（每行一个，命中任意词标记为重点）</span><textarea name="keywords" rows="3"></textarea></label>
     <button class="button primary" type="submit" disabled>保存全站设置</button>
   </form>
@@ -9,6 +12,7 @@
   <h2>个人通知偏好</h2>
   <form id="notify-preferences" method="post">
     <label class="form-field"><span>订阅者</span><select name="subscriber" required></select></label>
+    <label class="form-field"><span>邮件内容</span><select name="content"><option value="default">使用全站设置</option><option value="full">总结和全文</option><option value="summary">仅摘要</option></select></label>
     <label class="form-field"><span>仅接收命中以下任意词的视频（每行一个，留空接收所订阅博主的全部更新）</span><textarea name="keywords" rows="3"></textarea></label>
     <button class="button primary" type="submit" disabled>保存个人设置</button>
   </form>

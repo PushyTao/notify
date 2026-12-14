@@ -67,3 +67,50 @@ def test_keyword_preferences_filter_before_queue_and_again_at_send(client):
     assert client.put(API + '/2', json={'keywords': ['无关']}).is_success
     assert worker(client).step('deliveries')
     assert db.one('SELECT status FROM deliveries')['status'] == 'cancelled'
+
+
+@pytest.fixture
+def outbox(client, monkeypatch):
+    from app import integrations
+    sent = []
+
+    class SMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def send_message(self, message, **kwargs):
+            sent.append(message)
+
+    monkeypatch.setattr(integrations.smtplib, 'SMTP', SMTP)
+    monkeypatch.setattr(Adapter, 'send_email', staticmethod(integrations.send_email))
+    client.app.state.settings.save('smtp', {'host': 'smtp.example', 'tls': 'none', 'from_email': 'from@example.com'})
+    return sent
+
+
+def test_subject_template_summary_override_and_safe_highlighting(client, outbox):
+    login(client)
+    assert client.put(API, json={'subject': '注入\nBcc: a@a.com'}).status_code == 422
+    assert client.put(API, json={'subject': '{author.__class__}'}).status_code == 422
+    assert client.put(API, json={'site_url': 'javascript:bad'}).status_code == 422
+    assert client.put(API, json={'keywords': ['AI', '放量'], 'subject': '{author} {date} {title}',
+                                'site_url': 'https://notify.example/', 'content': 'summary'}).is_success
+    assert client.put(API + '/1', json={'content': 'full'}).is_success
+    task = worker(client)
+    assert task.step('videos') and task.step('deliveries') and task.step('deliveries')
+    assert len(outbox) == 2
+    for message in outbox:
+        assert '甲 2023-11-15 Ai' in str(message['Subject'])
+        plain, html = [part.get_content() for part in message.iter_parts()]
+        page = BeautifulSoup(html, 'html.parser')
+        assert not page.select('script,img')
+        assert page.select_one('strong mark').text == '放量'
+        assert page.select_one('a[href="https://notify.example/records/1"]')
+        assert 'https://notify.example/records/1' in plain
+        for text in (page.text, plain):
+            assert ('原文 强势' in text) == (str(message['To']) == 'a@example.com')

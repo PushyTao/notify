@@ -10,6 +10,7 @@
 
   function fillPreferences() {
     const values = data.subscribers[selector.value] ?? {};
+    prefs.elements.content.value = values.content ?? "default";
     prefs.elements.keywords.value = (values.keywords || []).join("\n");
   }
   selector.addEventListener("change", fillPreferences);
@@ -18,6 +19,7 @@
     const next = await request(path);
     if (ticket !== generation) return;
     data = next;
+    fillForm(options, data.global);
     options.elements.keywords.value = data.global.keywords.join("\n");
     const selected = selector.value;
     selector.replaceChildren(new Option("请选择", ""));
@@ -34,7 +36,9 @@
     bindSubmit(form, async () => {
       const keywords = [...new Set(form.elements.keywords.value.split("\n").map(s => s.trim()).filter(Boolean))];
       const url = form === options ? path : path + "/" + selector.value;
-      await mutate(url, { method: "PUT", body: { keywords } });
+      const body = { ...formValues(form), keywords };
+      delete body.subscriber;
+      await mutate(url, { method: "PUT", body });
       await reloadAfterChange("已保存通知设置。");
     });
   }

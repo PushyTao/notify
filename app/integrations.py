@@ -6,7 +6,6 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from functools import lru_cache
 from hashlib import sha256
-from html import escape
 import base64
 import io
 import ipaddress
@@ -23,7 +22,6 @@ from threading import BoundedSemaphore, Thread
 from time import monotonic, sleep
 from uuid import UUID
 import wave
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -720,33 +718,21 @@ def test_model(model: dict) -> str:
 
 
 def send_email(recipient: str, record: dict, settings: dict) -> None:
+    from app.notifications import MailOptions, mail_parts
     try:
         sender = Address(addr_spec=_text(settings.get('from_email')))
         target = Address(addr_spec=_text(recipient))
         if not sender.domain or not target.domain:
             raise ValueError
-        posted = datetime.fromtimestamp(record['published_at'], ZoneInfo('Asia/Shanghai'))
         url = str(_web_url(record.get('url'), '原视频链接'))
-        fields = [
-            ('更新时间', posted.strftime('%Y-%m-%d %H:%M:%S')),
-            ('博主名称', _text(record.get('author_name'))),
-            ('总结内容', _text(record.get('summary'))),
-            ('内容全文', _text(record.get('transcript'))),
-            ('原视频标题', _text(record.get('title'))),
-            ('原视频链接', url),
-        ]
+        subject, plain, html = mail_parts({**record, 'url': url}, settings.get('options') or MailOptions())
         message = EmailMessage()
         message['From'], message['To'] = sender, target
-        subject_name = ' '.join(fields[1][1].split())[:120]
-        message['Subject'] = f'长虹 · 视频更新：{subject_name}'
+        message['Subject'] = subject
         digest = sha256(f"{record.get('video_id', '')}:{target.addr_spec.casefold()}".encode()).hexdigest()
         message['Message-ID'] = f'<{digest}@{sender.domain.encode("idna").decode()}>'
-        message.set_content('\n\n'.join(f'{label}：\n{value}' for label, value in fields) + '\n\n长虹 · 财经博主关注')
-        html = ''.join(f'<dt>{label}</dt><dd style="white-space:pre-wrap">{escape(value)}</dd>'
-                       for label, value in fields[:-1])
-        link = escape(url, quote=True)
-        message.add_alternative(f'<html><body><dl>{html}<dt>原视频链接</dt>'
-                                f'<dd><a href="{link}">{link}</a></dd></dl><p>长虹 · 财经博主关注</p></body></html>', subtype='html')
+        message.set_content(plain + '\n\n长虹 · 财经博主关注')
+        message.add_alternative(f'<html><body>{html}<p>长虹 · 财经博主关注</p></body></html>', subtype='html')
         tls = settings.get('tls') or 'starttls'
         host = _text(settings.get('host'))
         port = int(settings.get('port') or (465 if tls == 'ssl' else 587))

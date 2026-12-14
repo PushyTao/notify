@@ -102,13 +102,14 @@ class Service:
                               WHERE id=?""", ('订阅者已取消此博主的通知', delivery['id']))
                 return
             email = subscriber['email']
-            words = notifications.preference(db, subscriber['id']).keywords
+            prefs = notifications.preference(db, subscriber['id'])
+            words = prefs.keywords
             if words and not notifications.matches(words, record):
                 db.execute("""UPDATE deliveries SET status='cancelled',error=?,lease_owner=NULL,lease_until=0
                               WHERE id=?""", ('未命中订阅者关键词', delivery['id']))
                 return
             db.execute('UPDATE deliveries SET email=? WHERE id=?', (email, delivery['id']))
-        sender(email, dict(record), self.settings.get('smtp'))
+        sender(email, dict(record), {**self.settings.get('smtp'), 'options': notifications.mail_options(self.store, prefs)})
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             assert_owner(db, 'deliveries', delivery)
