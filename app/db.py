@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS deliveries (
  UNIQUE(video_id, subscriber_id)
 );
 CREATE TABLE IF NOT EXISTS runtime (key TEXT PRIMARY KEY, value REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS dtk_requests (
+ request_key TEXT PRIMARY KEY, task_id TEXT, started REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS market_cache (
  key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at REAL NOT NULL
 );

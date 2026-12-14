@@ -14,7 +14,10 @@ class Service:
 
     def poll_author(self, author, collector, now=None):
         now = time.time() if now is None else now
-        posts = collector(author, self.settings.get('collector'))
+        options = {**self.settings.get('collector'), '_store': self.store}
+        posts = collector(author, options)
+        # 恢复旧任务时，结果可能不包含等待期间的新作品。
+        checkpoint = min(now, options.get('_dtk_started', now))
         if not isinstance(posts, list):
             raise ValueError('采集接口必须返回列表')
         for post in posts:
@@ -39,7 +42,7 @@ class Service:
                               post['published_at'], post['title'], post['url'], post['media_url']))
             db.execute('''UPDATE authors SET initialized=1,baseline_at=CASE WHEN initialized=0 THEN ? ELSE baseline_at END,
                           last_polled=?,next_run=?,attempts=0,error='',lease_owner=NULL,lease_until=0 WHERE id=?''',
-                       (now, now, now + poll_interval(db, current), author['id']))
+                       (checkpoint, checkpoint, now + poll_interval(db, current), author['id']))
 
     def process_video(self, video, integrations):
         transcript = video['transcript']
@@ -47,7 +50,7 @@ class Service:
             media_url = video['media_url']
             if video['attempts'] > 1:
                 author = self.store.one('SELECT * FROM authors WHERE id=?', (video['author_id'],))
-                media_url = integrations.refresh_media(video, author, self.settings.get('collector'))
+                media_url = integrations.refresh_media(video, author, {**self.settings.get('collector'), '_store': self.store})
                 with self.store.connect() as db:
                     db.execute('BEGIN IMMEDIATE')
                     assert_owner(db, 'videos', video)

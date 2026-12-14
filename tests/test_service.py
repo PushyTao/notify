@@ -164,7 +164,7 @@ def test_video_retry_refreshes_before_transcribing_and_reuses_cached_text(setup,
         def refresh_media(video, source_author, collector_settings):
             assert video['video_id'] == '1'
             assert source_author['id'] == a['id']
-            assert collector_settings == settings.get('collector')
+            assert collector_settings == {**settings.get('collector'), '_store': store}
             calls.append('refresh')
             return fresh_url
 

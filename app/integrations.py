@@ -26,6 +26,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.dtk_tasks import DtkRequest
+
 
 class IntegrationError(RuntimeError):
     """A diagnostic safe to persist and display to administrators."""
@@ -33,6 +35,10 @@ class IntegrationError(RuntimeError):
 
 class DtkTaskPending(IntegrationError):
     """DTK 已接受请求，暂未取得最终结果。"""
+
+
+class _DtkTaskMissing(IntegrationError):
+    """上游明确返回任务不存在或结果已过期。"""
 
 
 HTTP_SECONDS = 35
@@ -139,6 +145,8 @@ def _json_request(method, url, label, *, timeout=HTTP_SECONDS, dtk=False, **kwar
                     raise IntegrationError(f'{label}响应格式无效')
                 if dtk and not response.is_success:
                     code = _object(payload.get('error')).get('code')
+                    if status == 404 and code == 'TASK_NOT_FOUND':
+                        raise _DtkTaskMissing('DTK 任务不存在或结果已过期')
                     summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
                     raise IntegrationError(summary or f'{label}返回 HTTP {status}')
                 return status, payload
@@ -194,28 +202,49 @@ def import_cookie(settings):
 def _dtk_fetch(settings, route, params, headers):
     base = settings.get('base_url')
     endpoint = _endpoint(base, route, 'DTK 地址')
-    status, payload = _json_request('GET', endpoint, 'DTK 采集', dtk=True, headers=headers, params=params)
-    data = _dtk_data(payload)
-    meta = _object(payload.get('meta'))
-    if status == 202:
-        task_id = _uuid(data.get('task_id'), 'DTK 采集任务 ID')
-        task_url = _endpoint(base, f'/api/v1/tasks/{task_id}', 'DTK 地址')
-        deadline = monotonic() + _seconds(settings.get('dtk_timeout_seconds'), 90)
-        while (remaining := deadline - monotonic()) > 0:
+    request = DtkRequest(settings.get('_store'), endpoint, params)
+    if not request.acquire():
+        raise DtkTaskPending('相同 DTK 采集任务正在提交')
+    if request.task_id and route == '/api/v1/douyin/user/posts' and 'cursor' not in params:
+        settings['_dtk_started'] = request.started
+    if not request.task_id:
+        try:
+            status, payload = _json_request('GET', endpoint, 'DTK 采集', dtk=True, headers=headers, params=params)
+            data = _dtk_data(payload)
+            if status != 202:
+                return data, _object(payload.get('meta'))
+            request.remember(_uuid(data.get('task_id'), 'DTK 采集任务 ID'))
+        finally:
+            if not request.task_id:
+                request.finish()
+
+    task_url = _endpoint(base, f'/api/v1/tasks/{request.task_id}', 'DTK 地址')
+    deadline = monotonic() + _seconds(settings.get('dtk_timeout_seconds'), 90)
+    interval = 1
+    while (remaining := deadline - monotonic()) > 0:
+        try:
             _, task_result = _json_request('GET', task_url, 'DTK 采集任务', dtk=True, headers=headers,
                                            timeout=min(5, remaining))
             task = _dtk_data(task_result)
-            if task.get('state') == 'done':
-                data, meta = _object(task.get('data')), _object(task.get('result_meta'))
-                break
-            if task.get('state') not in ('queued', 'running'):
-                code = _object(task.get('error')).get('code')
-                summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-                raise IntegrationError(summary or 'DTK 采集任务未成功')
-            sleep(max(0, min(1, deadline - monotonic())))
-        else:
-            raise DtkTaskPending('DTK 采集任务等待超时')
-    return data, meta
+        except _DtkTaskMissing as exc:
+            request.finish()
+            raise IntegrationError(str(exc)) from None
+        except IntegrationError as exc:
+            raise DtkTaskPending(str(exc)) from None
+        state = task.get('state')
+        if state == 'done':
+            request.finish()
+            return _object(task.get('data')), _object(task.get('result_meta'))
+        if state == 'failed':
+            request.finish()
+            code = _object(task.get('error')).get('code')
+            summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
+            raise IntegrationError(summary or 'DTK 采集任务未成功')
+        if state not in ('queued', 'running'):
+            raise DtkTaskPending('DTK 采集任务状态未知')
+        sleep(max(0, min(interval, deadline - monotonic())))
+        interval = min(5, interval * 2)
+    raise DtkTaskPending('DTK 采集任务等待超时')
 
 
 def _dtk_page(settings, params, headers):
