@@ -3,7 +3,9 @@ from app.config import Settings
 from app.monitor import observe, status, metrics
 
 
-def test_monitor_detects_stalls_without_confusing_quiet_authors(tmp_path):
+def test_monitor_detects_stalls_without_confusing_quiet_authors(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr('app.monitor.shutil.disk_usage',lambda _:SimpleNamespace(used=36,total=100))
     store = Store(tmp_path/'m.db')
     cfg = Settings(store, 'x'*40)
     assert status(store, 1000)['ok'] is False
@@ -29,3 +31,11 @@ def test_metrics_are_based_on_processing_time(tmp_path):
         db.execute("UPDATE videos SET status='complete'")
     import time
     assert metrics(store,time.time())['completed']==1
+
+
+def test_disk_alarm(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    db=Store(tmp_path/'test.db')
+    monkeypatch.setattr('app.monitor.shutil.disk_usage',lambda _:SimpleNamespace(used=86,total=100))
+    data = observe(db,Settings(db,'x'*40),500,lambda *_:{'redis_memory':89.5})
+    assert {'disk','redis_memory'} <= data['issues'].keys()

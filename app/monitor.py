@@ -76,6 +76,9 @@ def probes(store, settings):
                          socket_connect_timeout=3) as client:
             info = client.info('persistence')
             result['queue'] = client.llen('tasks:queue')
+            memory = client.info('memory')
+            if memory.get('maxmemory',0)>0:
+                result['redis_memory'] = round(memory['used_memory']*100/memory['maxmemory'],1)
             result['redis'] = True
             result['persistence'] = all(info.get(k,'ok') == 'ok' for k in
                 ('aof_last_write_status','aof_last_bgrewrite_status','rdb_last_bgsave_status'))
@@ -124,6 +127,10 @@ def observe(store, settings, now, probes=probes):
     values['authors'] = len(authors)
     usage = shutil.disk_usage(Path(store.path).parent)
     values['disk'] = round(usage.used/usage.total*100,1)
+    if values['disk'] >= 85:
+        issues['disk'] = f"长虹数据盘已用 {values['disk']}%，请检查日志和备份占用"
+    if values.get('redis_memory',0) >= 85:
+        issues['redis_memory'] = f"Redis 已用内存达到配置上限的 {values['redis_memory']}%"
     backup = Path(store.path).parent / 'backup-status.json'
     if backup.exists():
         try:

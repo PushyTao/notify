@@ -18,7 +18,7 @@
         ["今日新增", t.found],["今日完成", t.completed],["今日发信", t.sent],
         ["转写失败次数",t.asr_error],["总结失败次数",t.summary_error],["发信失败次数",t.mail_error],
         ["Redis 队列",v.queue],["DTK 待处理",v.queued],["最早已等待",age],
-        ["磁盘用量",v.disk==null?"—":v.disk+"%"]
+        ["磁盘用量",v.disk==null?"—":v.disk+"%"],["Redis 内存",v.redis_memory==null?"—":v.redis_memory+"%"]
       ];
       byId("monitor-values").replaceChildren(...metrics.map(([name,value])=>{
         const box=element("div",null,"metric");
