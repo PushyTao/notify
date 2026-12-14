@@ -71,6 +71,8 @@ class Store:
             db.executescript(monitoring)
             from app.replay import init_db
             init_db(db)
+            from app import failover
+            failover.init_db(db)
 
     @contextmanager
     def connect(self):

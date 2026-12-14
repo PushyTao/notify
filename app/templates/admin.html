@@ -7,6 +7,7 @@
 <script src="/static/admin.js?v={{ asset_versions.get('admin.js', 'dev') }}" defer></script>
 <script src="/static/alerts.js?v={{ asset_versions.get('alerts.js', 'dev') }}" defer></script>
 <script src="/static/replay.js?v={{ asset_versions.get('replay.js', 'dev') }}" defer></script>
+<script src="/static/failover.js?v={{ asset_versions.get('failover.js', 'dev') }}" defer></script>
 {% endblock %}
 {% block header_actions %}
 <button type="button" class="button compact" id="logout" disabled>退出</button>
@@ -130,6 +131,7 @@
     <h2>模型列表</h2>
     <div id="model-list" class="item-list"></div>
   </section>
+  {% include '_failover.html' %}
   <section class="panel">
     <h2>总结提示词</h2>
     <form id="prompt-form" method="post">

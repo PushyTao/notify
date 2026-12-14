@@ -1,0 +1,14 @@
+<section class="panel">
+  <h2>总结模型故障切换</h2>
+  <p class="hint">主模型失败时，按数字从小到大依次尝试备用模型。留空表示不使用该模型。备用服务会收到完整转写和提示词，可能产生额外费用。</p>
+  <form id="summary-backups" method="post">
+    <label class="switch"><input type="checkbox" name="enabled">启用总结模型自动切换</label>
+    <div id="summary-priorities" class="form-grid"></div>
+    <div class="form-actions"><button class="button primary" type="submit" disabled>保存切换顺序</button></div>
+  </form>
+</section>
+<section class="panel">
+  <h2>模型调用记录</h2>
+  <p class="hint">显示最近 50 次调用。点击页面顶部「刷新状态」查看新记录。</p>
+  <div id="model-attempts" class="item-list"></div>
+</section>

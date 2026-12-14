@@ -3,7 +3,7 @@ import json
 import time
 
 from app.db import assert_owner
-from app import replay
+from app import failover, replay
 from app.dtk_tasks import poll_interval
 
 
@@ -62,19 +62,13 @@ class Service:
                 db.execute('BEGIN IMMEDIATE')
                 assert_owner(db, 'videos', video)
                 db.execute('UPDATE videos SET transcript=? WHERE id=?', (transcript, video['id']))
-        model = self.store.one('SELECT * FROM models WHERE enabled=1')
-        if not model:
-            raise ValueError('请先启用总结模型')
-        model['api_key'] = self.settings.decrypt(model['api_key'])
         prompt = self.settings.get('prompt')['text']
-        summary = integrations.summarize(transcript, model, prompt)
-        if not summary or not summary.strip():
-            raise ValueError('模型未返回总结')
+        summary, model_id = failover.summarize(self.store, self.settings, video, integrations, transcript, prompt)
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             assert_owner(db, 'videos', video)
             db.execute("UPDATE videos SET summary=?,model_name=?,prompt_used=?,status='complete',error='',lease_owner=NULL,lease_until=0 WHERE id=?",
-                       (summary, model['model_id'], prompt, video['id']))
+                       (summary, model_id, prompt, video['id']))
             if not replay.allow_delivery(db, video['id']):
                 return
             for subscriber in db.execute('SELECT * FROM subscribers WHERE enabled=1').fetchall():

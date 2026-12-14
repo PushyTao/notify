@@ -1,0 +1,110 @@
+"""模型故障切换。保留主配置，按管理员明确选择的顺序调用备用服务。"""
+import time
+
+from fastapi import Depends, HTTPException
+from pydantic import Field, StrictBool
+
+from app.db import assert_owner
+from app.schemas import StrictModel
+from app.security import safe_error
+
+
+def init_db(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS summary_backups (
+            model INTEGER PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
+            priority INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS reset_backup AFTER UPDATE OF base_url,model_id,enabled ON models
+        WHEN NEW.base_url != OLD.base_url OR NEW.model_id != OLD.model_id OR NEW.enabled=1
+        BEGIN
+            DELETE FROM summary_backups WHERE model=NEW.id;
+        END;
+        CREATE TABLE IF NOT EXISTS model_attempts (
+            id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+            stage TEXT NOT NULL, model_name TEXT NOT NULL, model_id TEXT NOT NULL,
+            fallback INTEGER NOT NULL, success INTEGER NOT NULL, error TEXT NOT NULL, created_at REAL NOT NULL
+        );
+    """)
+
+
+class Destination(StrictModel):
+    id: int = Field(gt=0, le=2**63-1)
+    base_url: str
+    model_id: str
+
+
+class SummaryPolicy(StrictModel):
+    enabled: StrictBool
+    models: list[Destination]
+
+
+def install(app, store, settings, admin):
+    @app.get('/api/admin/failover', dependencies=[Depends(admin)])
+    def view():
+        rows = store.all('SELECT model,enabled FROM summary_backups ORDER BY priority')
+        return {
+            'summary': {'enabled': any(r['enabled'] for r in rows), 'model_ids': [r['model'] for r in rows]},
+            'attempts': store.all('SELECT * FROM model_attempts ORDER BY id DESC LIMIT 50'),
+        }
+
+    @app.put('/api/admin/failover/summary', dependencies=[Depends(admin)])
+    def save_summary(body: SummaryPolicy):
+        if body.enabled and not body.models:
+            raise HTTPException(422, '请至少选择一个备用模型')
+        if len(set(m.id for m in body.models)) != len(body.models):
+            raise HTTPException(422, '请勿重复配置同一个备用模型')
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if body.enabled and not db.execute('SELECT 1 FROM models WHERE enabled=1').fetchone():
+                raise HTTPException(422, '请先启用主模型')
+            db.execute('DELETE FROM summary_backups')
+            for priority, dest in enumerate(body.models, 1):
+                found = db.execute('SELECT 1 FROM models WHERE id=? AND enabled=0 AND base_url=? AND model_id=?',
+                                   (dest.id, dest.base_url, dest.model_id)).fetchone()
+                if not found:
+                    raise HTTPException(422, '备用模型不能是主模型，请刷新后核对配置')
+                db.execute('INSERT INTO summary_backups(model,priority,enabled) VALUES(?,?,?)',
+                           (dest.id, priority, body.enabled))
+        return {'ok': True}
+
+
+def _attempt(store, video, stage, name, model_id, fallback, call):
+    with store.connect() as db:
+        assert_owner(db, 'videos', video)
+    try:
+        result = call()
+        if not result or not result.strip():
+            raise ValueError('模型未返回总结' if stage == 'summary' else '没有可识别的语音')
+        error = None
+    except Exception as exc:
+        result, error = None, exc
+    with store.connect() as db:
+        db.execute("""INSERT INTO model_attempts(video_id,stage,model_name,model_id,fallback,success,error,created_at)
+                      VALUES(?,?,?,?,?,?,?,?)""",
+                   (video['id'], stage, name, model_id, fallback, error is None,
+                    safe_error(error) if error is not None else '', time.time()))
+    return result, error
+
+
+def summarize(store, settings, video, integrations, transcript, prompt):
+    primary = store.one('SELECT * FROM models WHERE enabled=1')
+    if not primary:
+        raise ValueError('请先启用总结模型')
+    backups = store.all("""SELECT m.id,m.base_url,m.model_id FROM summary_backups b JOIN models m ON m.id=b.model
+                           WHERE b.enabled=1 AND m.enabled=0 ORDER BY b.priority""")
+    for index, candidate in enumerate([primary, *backups]):
+        model = primary
+        if index:
+            # 上一个请求可能耗时较长。切换前重新确认备用模型仍获授权。
+            model = store.one("""SELECT m.* FROM summary_backups b JOIN models m ON m.id=b.model
+                                 WHERE b.enabled=1 AND m.enabled=0 AND m.id=? AND m.base_url=? AND m.model_id=?""",
+                              (candidate['id'], candidate['base_url'], candidate['model_id']))
+            if not model:
+                continue
+        model['api_key'] = settings.decrypt(model['api_key'])
+        result, error = _attempt(store, video, 'summary', model['name'], model['model_id'], index > 0,
+                                 lambda: integrations.summarize(transcript, model, prompt))
+        if error is None:
+            return result, model['model_id']
+    raise error

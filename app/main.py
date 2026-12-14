@@ -97,6 +97,8 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
     replay.install(app,store,settings,admin)
     from app import alerts
     alerts.install(app,store,admin)
+    from app import failover
+    failover.install(app,store,settings,admin)
 
     @app.get('/healthz')
     def health():
