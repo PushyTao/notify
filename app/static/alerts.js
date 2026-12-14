@@ -1,5 +1,10 @@
 (() => {
   const form=byId("alert-form");
+  const versions=byId("release-form");
+  bindSubmit(versions,async()=>{
+    await mutate("/api/admin/version",{method:"PUT",body:formValues(versions)});
+    await reloadAfterChange("已保存版本提醒，将在下次巡检生效。");
+  });
   document.addEventListener("admin-ready", async () => {
     try {
       if (!form.dataset.loaded) {
@@ -31,6 +36,12 @@
       for (const [name,at] of [["巡检",data.at],["最近采集",v.last_poll],["最近备份",v.last_backup]])
         items.push(name+" "+(at?displayTime(at):"—"));
       byId("monitor-detail").textContent=items.join(" · ");
+      const policy=await request("/api/admin/version");
+      const release=v.release||{};
+      fillForm(versions,policy);
+      byId("release-status").textContent="当前版本 "+policy.current+(!policy.enabled ? "" :
+        release.error ? " · 检查失败，稍后重试" : !release.latest ? " · 等待巡检" :
+        (release.update ? " · 可升级到 " : " · 最新数字版本 ")+release.latest);
     } catch(e) { announce(e.message,"error"); }
   });
   bindSubmit(form, async () => {

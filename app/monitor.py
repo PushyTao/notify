@@ -97,6 +97,8 @@ def probes(store, settings):
 
 def observe(store, settings, now, probes=probes):
     values = probes(store, settings)
+    from app.releases import check
+    values['release'] = check(store,now)
     issues = {}
     from app.alerts import problems
     issues.update(problems(store,now))

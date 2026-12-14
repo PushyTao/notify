@@ -11,6 +11,7 @@ COPY requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
 COPY --chown=app:app app ./app
 ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.title="长虹" \
     org.opencontainers.image.description="抖音视频更新、语音转写、AI 总结与邮件订阅" \

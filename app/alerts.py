@@ -112,6 +112,8 @@ def daily(store, settings, snapshot, now, sender=send):
     ]
     if not snapshot['issues']:
         lines.append('未发现运行异常')
+    if v.get('release',{}).get('update'):
+        lines.append('长虹有新版本可用 · '+v['release']['latest'])
     try:
         sender(cfg['email'],'长虹 · 运行日报 '+day,'\n'.join(lines),settings.get('smtp'))
     except Exception:

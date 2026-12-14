@@ -66,6 +66,11 @@
     <p class="hint" id="monitor-status" role="status">正在读取最近一次巡检…</p>
     <div class="metrics" id="monitor-values"></div>
     <p class="hint" id="monitor-detail"></p>
+    <form id="release-form" method="post">
+      <p id="release-status" class="hint"></p>
+      <label class="switch"><input type="checkbox" name="enabled">每天从 Docker Hub 检查数字版本更新，仅提醒</label>
+      <div><button class="button compact" type="submit">保存版本提醒</button></div>
+    </form>
   </section>
   <div class="panels">
     <section class="panel">
