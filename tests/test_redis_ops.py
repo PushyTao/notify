@@ -115,3 +115,55 @@ def test_real_snapshot_is_loadable(isolated_redis, tmp_path):
         "cd /tmp; cat > dump.rdb; redis-server --daemonize yes --dir /tmp; sleep 1; redis-cli get sample",
     ], input=output.read_bytes())
     assert result.strip() == b"queued"
+
+
+def test_backup_rejects_unexpected_files(tmp_path):
+    tree = tmp_path / "data"
+    tree.mkdir()
+    segment = tree / "segment"
+    segment.write_bytes(b"payload")
+    try:
+        os.link(segment, tree / "linked")
+    except PermissionError:
+        pytest.skip("当前沙箱禁止创建硬链接")
+    with pytest.raises(RuntimeError, match="链接"):
+        ops.file_hashes(tree)
+
+
+def test_repair_rejects_non_terminal_and_live_instance(monkeypatch, tmp_path):
+    server = {"id": "abc", "data": tmp_path, "state": "running"}
+    monkeypatch.setattr(ops.sys.stdin, "isatty", lambda: False)
+    with pytest.raises(RuntimeError, match="终端"):
+        ops.repair(server, tmp_path)
+    monkeypatch.setattr(ops.sys.stdin, "isatty", lambda: True)
+    with pytest.raises(RuntimeError, match="running"):
+        ops.repair(server, tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_real_repair_cancel_then_confirm(isolated_redis, tmp_path, monkeypatch):
+    subprocess.run(["docker", "compose", "stop", "redis"], check=True)
+    segment, = (isolated_redis / "appendonlydir").glob("*.incr.aof")
+    original = segment.read_bytes()
+    segment.write_bytes(original + b"BAD\n")
+    backups = tmp_path / "backups"
+    server = ops.inspect_redis()
+    monkeypatch.setattr(ops.sys.stdin, "isatty", lambda: True)
+
+    def answer(prompt):
+        assert "4" in prompt
+        assert segment.name in prompt
+        snapshots = list(backups.glob("*/data/appendonlydir/*.incr.aof"))
+        assert snapshots and snapshots[0].read_bytes() == original + b"BAD\n"
+        return "no"
+
+    monkeypatch.setattr("builtins.input", answer)
+    with pytest.raises(RuntimeError, match="取消"):
+        ops.repair(server, backups)
+    assert ops.inspect_redis()["state"] == "exited"
+    assert segment.read_bytes() == original + b"BAD\n"
+    monkeypatch.setattr("builtins.input", lambda prompt: "REPAIR")
+    ops.repair(server, backups)
+    assert ops.inspect_redis()["health"] == "healthy"
+    assert ops.cli(server["id"], "GET", "sample").strip() == b"queued"
+    assert len(list(backups.glob("*/data/appendonlydir/*.incr.aof"))) == 2

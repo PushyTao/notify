@@ -44,3 +44,29 @@ python3 scripts/redis_ops.py backup --output "/mnt/backup/redis-$(date +%Y%m%d-%
 ```
 
 单独执行的备份不自动清理。定期检查剩余空间并按需归档。不要将修复命令加入定时任务。
+
+## 多段 AOF 导致无法启动
+
+先检查最近日志。仅在 Redis 已退出或反复重启，且日志明确指向 AOF 加载失败时使用。运行中的实例会被拒绝，避免丢失尚未落盘的任务。确保没有其他容器或自动化任务使用该目录，维护期间暂停其他部署操作。工具只操作当前项目的 Redis，依赖服务会在 Redis 恢复后重新连接。若有外部写入方，应在维护窗口暂停并记录先前运行状态。
+
+```bash
+cd /data/changhong
+docker compose ps -a
+docker compose logs --tail 100 redis
+python3 scripts/redis_ops.py check
+python3 scripts/redis_ops.py repair --backup-dir /mnt/backup/redis-repair
+```
+
+1. 使用管理员交互终端。省略 `--backup-dir` 时默认保存在当前目录的 `backups/redis-repair` 下。备份盘至少留出两份数据的空间，数据盘还要容纳待替换的分段。若为重启循环，先输入 `STOP` 停止 Redis。退出、取消和复查失败时留意实际容器状态。
+2. 脚本复制整个 Redis 目录到独立目录 `data/`，计算并核对 SHA-256，生成 `sha256.json`。这里保留的是可能损坏的原始数据，不能视为已验证能启动的快照。工作副本单独复制，检查容器仅挂载副本。
+3. 查看 `redis-check-aof appendonly.aof.manifest` 的结果。只有最后一个增量段可明确截断时才会给出文件名和丢失字节数。截断会丢失最后一个可读位置之后的全部命令，包括可能仍能恢复的排队任务。若损失范围不可接受，直接回车取消，Redis 保持停止。正常文件、缺失分段、基础 RDB 损坏、非末段损坏等情况请保留冷备并从其他快照评估恢复，不要逐段尝试截断。
+4. 输入 `REPAIR` 后，脚本只在工作副本上运行 `--fix`，重新检查整套 AOF，核对源数据与备份未变，再原子替换受损分段。原容器启动后复查健康、持久化和内存状态。即使复查失败也不要重复截断，先检查日志，原始冷备仍在。
+5. 检查所有服务和业务队列。对于维护前手工暂停的写入方，只恢复原来在运行的服务。使用 `docker compose ps -a` 核对采集 API、采集 Worker 和通知 Worker，确认任务没有遗漏或重复后再补做一次在线快照。
+
+### 隔离演练
+
+开发机先准备本地 `redis:8-alpine` 镜像，在源码目录运行以下测试。测试启动随机项目名、无网络、临时数据目录的 Redis。它会生成模拟队列数据、导出并重新加载 RDB，在增量 AOF 末尾追加四个坏字节，分别验证取消、确认、重启和读回，再移除测试容器。Linux 需使用能访问临时挂载文件的账户。
+
+```bash
+TEST_REDIS_DOCKER=1 python3 -m pytest -q tests/test_redis_ops.py
+```

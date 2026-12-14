@@ -2,13 +2,16 @@
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def docker(*args, **kwargs):
@@ -119,14 +122,129 @@ def backup(server, output):
     print(f"已校验 RDB 快照 {output}")
 
 
+def file_hashes(root):
+    hashes = {}
+    for path in root.rglob("*"):
+        if path.is_symlink() or (not path.is_dir() and
+                                 (not path.is_file() or path.stat().st_nlink != 1)):
+            raise RuntimeError(f"拒绝链接或特殊文件 {path}")
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            hashes[path.relative_to(root).as_posix()] = digest.hexdigest()
+    return hashes
+
+
+def require_stopped(server):
+    current = inspect_redis()
+    if current["id"] != server["id"] or current["state"] != "exited":
+        raise RuntimeError("Redis 未停止或容器已变更")
+
+
+def check_aof(image, directory, fix=False):
+    # 仅向无网络的工具容器挂载工作副本。redis-check-aof 检查时也会以读写方式打开文件。
+    return docker("run", "--rm", "--network", "none", "--cap-drop", "ALL",
+                  "--cap-add", "DAC_OVERRIDE", "-i",
+                  "--mount", f"type=bind,src={directory},dst=/data", "--workdir", "/data",
+                  "--entrypoint", "redis-check-aof", image, *(["--fix"] if fix else []),
+                  "appendonly.aof.manifest", input=b"y\n" if fix else b"",
+                  stderr=subprocess.STDOUT, timeout=900)
+
+
+def repair_copy(image, directory):
+    try:
+        check_aof(image, directory)
+    except subprocess.CalledProcessError as exc:
+        report = exc.stdout.decode(errors="replace")
+    else:
+        raise RuntimeError("AOF 校验正常，未修改数据")
+    print(report)
+    matches = re.findall(r"AOF analyzed: filename=(appendonly\.aof\.\d+\.incr\.aof), "
+                         r"size=(\d+), ok_up_to=(\d+), .*?diff=([1-9]\d*)", report)
+    manifest = (directory / "appendonly.aof.manifest").read_text()
+    active = re.findall(r"^file (\S+) seq \d+ type i\b", manifest, re.M)
+    if len(matches) != 1 or not active or active[-1] != matches[0][0]:
+        raise RuntimeError("无法确认仅最后一段增量 AOF 受损，请人工处理")
+    name, size, valid, loss = matches[0]
+    target = directory / name
+    if target.stat().st_size != int(size) or int(valid) + int(loss) != int(size):
+        raise RuntimeError("AOF 长度不一致")
+    if input(f"截断 {name} 将丢失末尾 {loss} 字节，可能丢失任务。输入 REPAIR 确认并启动 Redis：") != "REPAIR":
+        raise RuntimeError("已取消，Redis 保持停止")
+    check_aof(image, directory, fix=True)
+    check_aof(image, directory)
+    if target.stat().st_size != int(valid):
+        raise RuntimeError("修复后 AOF 长度异常")
+    return target
+
+
+def repair(server, backups):
+    if not sys.stdin.isatty():
+        raise RuntimeError("修复仅允许在交互终端执行")
+    if server["state"] == "restarting":
+        if input("输入 STOP 停止反复重启的 Redis 并进行冷备份：") != "STOP":
+            raise RuntimeError("已取消")
+        docker("stop", server["id"])
+    elif server["state"] != "exited":
+        raise RuntimeError(f"Redis 状态为 {server['state']}，拒绝修复")
+    require_stopped(server)
+    data = server["data"].resolve()
+    if backups.resolve().is_relative_to(data):
+        raise RuntimeError("备份目录不能位于 Redis 数据目录内")
+    backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=backups, prefix=time.strftime("%Y%m%d-%H%M%S-"))).resolve()
+    hashes = file_hashes(data)
+    snapshot = shutil.copytree(data, folder / "data", symlinks=True)
+    if not hashes or file_hashes(snapshot) != hashes:
+        raise RuntimeError("冷备份校验失败")
+    (folder / "sha256.json").write_text(json.dumps(hashes, indent=2))
+    print(f"原始冷备份已校验 {folder}")
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        staged = shutil.copytree(snapshot / "appendonlydir", Path(work) / "appendonlydir")
+        repaired = repair_copy(server["image"], staged)
+        require_stopped(server)
+        if file_hashes(data) != hashes or file_hashes(snapshot) != hashes:
+            raise RuntimeError("源文件或备份已变更，放弃替换")
+        destination = data / "appendonlydir" / repaired.name
+        owner = destination.stat()
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            replacement = shutil.copy2(repaired, Path(temp) / repaired.name)
+            if hasattr(os, "chown"):
+                os.chown(replacement, owner.st_uid, owner.st_gid)
+            with replacement.open("r+b") as stream:
+                os.fsync(stream.fileno())
+            require_stopped(server)
+            os.replace(replacement, destination)
+    docker("start", server["id"])
+    for _ in range(60):
+        current = inspect_redis()
+        if current["id"] != server["id"] or current["state"] != "running":
+            break
+        if current["health"] == "healthy":
+            info = cli(current["id"], "INFO", "persistence", "memory").decode()
+            if not redis_alerts(info, current["memory"]):
+                print("Redis 已启动，健康检查和持久化复查通过")
+                return
+            print("复查发现风险", *redis_alerts(info, current["memory"]), file=sys.stderr)
+            break
+        time.sleep(2)
+    raise RuntimeError(f"已替换受损分段，但复查未通过。保留冷备份 {folder} 并检查日志")
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check")
     commands.add_parser("backup").add_argument("--output", type=Path)
+    commands.add_parser("repair").add_argument("--backup-dir", type=Path, default=Path("backups/redis-repair"))
     args = parser.parse_args()
     server = inspect_redis()
+    if args.command == "repair":
+        repair(server, args.backup_dir)
+        return 0
     if args.command == "check":
         alerts = check(server)
         for alert in alerts:
