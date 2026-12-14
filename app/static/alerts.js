@@ -7,9 +7,30 @@
         form.dataset.loaded = "1";
       }
       const data=await request("/api/admin/monitor");
-      byId("alert-status").textContent = !data.fresh ? "未收到监控心跳，请确认 monitor 服务已启动" :
-        data.mail_error ? "告警邮件发送失败，请检查 SMTP" :
-        Object.values(data.issues || {}).join(" · ") || "监控正常";
+      const errors=Object.values(data.issues || {});
+      if (!data.fresh) errors.unshift("未收到监控心跳，请确认 monitor 服务已启动。以下为上次巡检结果");
+      if (data.mail_error) errors.push("告警或日报发送失败，请检查 SMTP");
+      const status=errors.join(" · ") || "监控正常";
+      byId("alert-status").textContent = byId("monitor-status").textContent = status;
+      const v=data.values || {}, t=data.today || {};
+      const age=v.oldest ? Math.max(0,Math.floor(data.at-v.oldest))+" 秒" : "—";
+      const metrics=[
+        ["今日新增", t.found],["今日完成", t.completed],["今日发信", t.sent],
+        ["转写失败次数",t.asr_error],["总结失败次数",t.summary_error],["发信失败次数",t.mail_error],
+        ["Redis 队列",v.queue],["DTK 待处理",v.queued],["最早已等待",age],
+        ["磁盘用量",v.disk==null?"—":v.disk+"%"]
+      ];
+      byId("monitor-values").replaceChildren(...metrics.map(([name,value])=>{
+        const box=element("div",null,"metric");
+        box.append(element("p",name,"muted"),element("strong",value??"—"));
+        return box;
+      }));
+      const components=[["redis","Redis"],["persistence","持久化"],["postgres","PostgreSQL"],["dtk","DTK"]];
+      const items=components.map(([key,name])=>name+" "+(v[key]==null?"未检测":v[key]?"正常":"异常"));
+      for (const row of v.identity?.rows||[]) items.push(row.label+" "+row.status);
+      for (const [name,at] of [["巡检",data.at],["最近采集",v.last_poll],["最近备份",v.last_backup]])
+        items.push(name+" "+(at?displayTime(at):"—"));
+      byId("monitor-detail").textContent=items.join(" · ");
     } catch(e) { announce(e.message,"error"); }
   });
   bindSubmit(form, async () => {
