@@ -752,6 +752,8 @@ def _completion(model, instruction, message, output_limit=None):
         'model': model_id, budget: output_limit or model.get('max_output_tokens', 4096),
         'messages': [{'role': 'system', 'content': instruction}, {'role': 'user', 'content': message}],
     }
+    if mimo:
+        body['thinking'] = {'type': 'enabled' if model.get('thinking') else 'disabled'}
     _, payload = _json_request('POST', url, '总结模型', headers=headers,
                                timeout=_seconds(model.get('timeout_seconds', model.get('timeout'))), json=body)
     record_usage(model_id,payload)
@@ -800,7 +802,8 @@ def summarize(text: str, model: dict, prompt: str) -> str:
 
 
 def test_model(model: dict) -> str:
-    return _completion(model, '这是连接测试，请用一句话回复。', '请回复：连接成功。', 64)
+    limit = None if model.get('thinking') and _text(model.get('model_id')).lower() in MIMO_CHAT_MODELS else 64
+    return _completion(model, '这是连接测试，请用一句话回复。', '请回复：连接成功。', limit)
 
 
 def send_email(recipient: str, record: dict, settings: dict) -> None:

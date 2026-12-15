@@ -202,6 +202,7 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         models = store.all('SELECT * FROM models ORDER BY id')
         for model in models:
             model['api_key_set'] = bool(model.pop('api_key'))
+            model['thinking'] = bool(model['thinking'])
         subscribers = store.all('SELECT * FROM subscribers ORDER BY id')
         for sub in subscribers:
             sub['author_ids'] = json.loads(sub['author_ids'])
@@ -314,13 +315,13 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
             if body.enabled:
                 db.execute('UPDATE models SET enabled=0')
             values = (body.name, body.base_url, body.model_id, key, body.enabled, body.timeout_seconds,
-                      body.max_output_tokens)
+                      body.max_output_tokens, body.thinking)
             if id:
                 db.execute('''UPDATE models SET name=?,base_url=?,model_id=?,api_key=?,enabled=?,timeout_seconds=?,
-                              max_output_tokens=? WHERE id=?''', (*values,id))
+                              max_output_tokens=?,thinking=? WHERE id=?''', (*values,id))
             else:
                 id = db.execute('''INSERT INTO models(name,base_url,model_id,api_key,enabled,timeout_seconds,
-                                   max_output_tokens) VALUES(?,?,?,?,?,?,?) RETURNING id''', values).fetchone()['id']
+                                   max_output_tokens,thinking) VALUES(?,?,?,?,?,?,?,?) RETURNING id''', values).fetchone()['id']
         return {'ok':True,'id':id}
 
     @app.post('/api/admin/models', dependencies=[Depends(admin)])

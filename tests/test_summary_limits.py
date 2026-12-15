@@ -34,3 +34,11 @@ def test_full_summary_budget(monkeypatch):
     calls = capture(monkeypatch)
     api.summarize('文'*5689, MIMO, 'prompt')
     assert calls[0]['max_completion_tokens'] == 4096
+
+
+@pytest.mark.parametrize('enabled', [True, False, None])
+def test_mimo_thinking_is_opt_in(monkeypatch, enabled):
+    calls = capture(monkeypatch)
+    cfg = dict(MIMO) if enabled is None else dict(MIMO, thinking=enabled)
+    api.summarize('财经', cfg, 'prompt')
+    assert calls[0]['thinking'] == {'type': 'enabled' if enabled else 'disabled'}

@@ -71,6 +71,8 @@ def _upgrade_models(db):
     names = {row['name'] for row in db.execute('PRAGMA table_info(models)')}
     if 'max_output_tokens' not in names:
         db.execute('ALTER TABLE models ADD COLUMN max_output_tokens INTEGER NOT NULL DEFAULT 4096')
+    if 'thinking' not in names:
+        db.execute('ALTER TABLE models ADD COLUMN thinking INTEGER NOT NULL DEFAULT 0')
     db.commit()
 
 

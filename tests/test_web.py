@@ -277,3 +277,14 @@ def test_summary_budget_for_saved_model(client):
     assert client.put(url+'/1', headers=h, json=dict(body, max_output_tokens=8192)).is_success
     assert client.get('/api/admin/state').json()['models'][0]['max_output_tokens'] == 8192
     assert client.put(url+'/1', headers=h, json=dict(body, max_output_tokens=-1)).status_code == 422
+
+
+def test_edit_mimo_thinking(client):
+    headers = login(client)
+    url = '/api/admin/models'
+    body = dict(name='MiMo', model_id='mimo-v2.6-flash', base_url='https://api.example', api_key='private')
+    assert client.post(url, headers=headers, json=body).is_success
+    assert not client.get('/api/admin/state').json()['models'][0]['thinking']
+    assert client.put(url+'/1', headers=headers, json=dict(body, api_key='', thinking=True)).is_success
+    saved = client.get('/api/admin/state').json()['models'][0]
+    assert saved['thinking'] and saved['api_key_set'] and 'private' not in str(saved)
