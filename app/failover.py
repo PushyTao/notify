@@ -144,9 +144,32 @@ def summarize(store, settings, video, integrations, transcript, prompt):
     raise error
 
 
+class MimoSegments:
+    """部分转写只用于同一任务续传，全文落库或取消时由数据库同步清理。"""
+
+    def __init__(self, store, settings, video):
+        self.store, self.settings, self.video = store, settings, video
+
+    def get(self, position, fingerprint):
+        row = self.store.one('''SELECT content FROM mimo_segments
+                                WHERE video_id=? AND position=? AND fingerprint=?''',
+                             (self.video['id'], position, fingerprint))
+        return self.settings.decrypt(row['content']) if row else None
+
+    def save(self, position, fingerprint, text):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            assert_owner(db, 'videos', self.video)
+            db.execute('''INSERT OR REPLACE INTO mimo_segments(video_id,position,fingerprint,content)
+                          VALUES(?,?,?,?)''',
+                       (self.video['id'], position, fingerprint, self.settings.encrypt(text)))
+
+
 def transcribe(store, settings, video, integrations, media_url, *, alternate=None, run_stage=None):
     cfg = settings.get('asr')
     backend = cfg.get('backend') or 'local'
+    if backend == 'mimo':
+        cfg = {**cfg, '_segments': MimoSegments(store, settings, video)}
     default = {'local': 'small', 'mimo': 'mimo-v2.5-asr', 'api': 'whisper-1'}
     model = cfg['model'].strip() or default.get(backend, '')
     policy = _whisper_policy(store)

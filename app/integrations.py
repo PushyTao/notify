@@ -630,14 +630,25 @@ def _whisper(model, cache_dir):
     return WhisperModel(model, device='cpu', compute_type='int8', download_root=cache_dir)
 
 
-def _mimo_transcribe(wav, endpoint, headers, model, language):
+def _mimo_transcribe(wav, endpoint, headers, model, language, segments=None):
     # Keep every PCM frame in order, with each request well below MiMo's 10 MB
     # base64 limit and short enough for its 2K-token transcription output.
     texts = []
+    # CDN 签名可变，以实际 PCM、位置和识别参数为准，不存音频或请求凭据。
+    context = sha256(json.dumps([str(endpoint), model, language or 'auto', MIMO_SEGMENT_SECONDS]).encode())
     with wave.open(str(wav), 'rb') as source:
         if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (1, 2, 16000):
             raise IntegrationError('小米 MiMo ASR 音频格式无效')
         while frames := source.readframes(MIMO_SEGMENT_SECONDS * 16000):
+            position = len(texts) + 1
+            digest = context.copy()
+            digest.update(frames)
+            fingerprint = digest.hexdigest()
+            if segments is not None:
+                cached = segments.get(position, fingerprint)
+                if cached:
+                    texts.append(cached)
+                    continue
             buffer = io.BytesIO()
             with wave.open(buffer, 'wb') as segment:
                 segment.setparams(source.getparams())
@@ -656,7 +667,9 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
             choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
             text = _text(_object(choice.get('message')).get('content'))
             if result.get('error') is not None or choice.get('finish_reason') != 'stop' or not text:
-                raise IntegrationError(f'小米 MiMo ASR 第 {len(texts) + 1} 段未返回完整转写，请检查音频或重试')
+                raise IntegrationError(f'小米 MiMo ASR 第 {position} 段未返回完整转写，请检查音频或重试')
+            if segments is not None:
+                segments.save(position, fingerprint, text)
             texts.append(text)
     return '\n'.join(texts)
 
@@ -722,7 +735,7 @@ def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
     try:
         with (nullcontext(audio_path) if audio_path is not None else prepared_audio(media_url, settings)) as wav:
             if backend == 'mimo':
-                transcript = _mimo_transcribe(wav, endpoint, headers, model, language)
+                transcript = _mimo_transcribe(wav, endpoint, headers, model, language, settings.get('_segments'))
             elif backend == 'api':
                 data = {'model': model, 'response_format': 'json'}
                 if language:

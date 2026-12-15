@@ -33,6 +33,15 @@ CREATE TABLE IF NOT EXISTS videos (
  next_run REAL NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', lease_owner TEXT, lease_until REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS video_order ON videos(status, published_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS mimo_segments (
+ video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL, fingerprint TEXT NOT NULL, content TEXT NOT NULL,
+ PRIMARY KEY(video_id,position)
+);
+CREATE TRIGGER IF NOT EXISTS clear_mimo_segments AFTER UPDATE OF transcript,status ON videos
+ WHEN NEW.transcript!='' OR NEW.status='cancelled' BEGIN
+ DELETE FROM mimo_segments WHERE video_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS subscribers (
  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, enabled INTEGER NOT NULL DEFAULT 1,
  author_ids TEXT NOT NULL DEFAULT '[]'
