@@ -313,11 +313,14 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
             db.execute('BEGIN IMMEDIATE')
             if body.enabled:
                 db.execute('UPDATE models SET enabled=0')
-            values = (body.name,body.base_url,body.model_id,key,body.enabled,body.timeout_seconds)
+            values = (body.name, body.base_url, body.model_id, key, body.enabled, body.timeout_seconds,
+                      body.max_output_tokens)
             if id:
-                db.execute('UPDATE models SET name=?,base_url=?,model_id=?,api_key=?,enabled=?,timeout_seconds=? WHERE id=?', (*values,id))
+                db.execute('''UPDATE models SET name=?,base_url=?,model_id=?,api_key=?,enabled=?,timeout_seconds=?,
+                              max_output_tokens=? WHERE id=?''', (*values,id))
             else:
-                id = db.execute('INSERT INTO models(name,base_url,model_id,api_key,enabled,timeout_seconds) VALUES(?,?,?,?,?,?) RETURNING id', values).fetchone()['id']
+                id = db.execute('''INSERT INTO models(name,base_url,model_id,api_key,enabled,timeout_seconds,
+                                   max_output_tokens) VALUES(?,?,?,?,?,?,?) RETURNING id''', values).fetchone()['id']
         return {'ok':True,'id':id}
 
     @app.post('/api/admin/models', dependencies=[Depends(admin)])

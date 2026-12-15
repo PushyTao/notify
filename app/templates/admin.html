@@ -145,6 +145,7 @@
         {{ field('model_id', '模型 ID', required=true) }}
         {{ field('api_key', 'API 密钥', 'password', false, 'autocomplete="off"') }}
         {{ field('timeout_seconds', '请求超时（秒）', 'number', true, 'min="10" max="300" value="120"') }}
+        {{ field('max_output_tokens', '总结输出额度（Token）', 'number', true, 'min="256" max="32768" value="4096"') }}
       </div>
       <p class="hint" id="model-secret-status">编辑模型时，留空保留现有密钥。</p>
       {{ switch('enabled', '将此模型设为当前模型') }}

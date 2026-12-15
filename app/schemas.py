@@ -73,6 +73,7 @@ class ModelConfig(StrictModel):
     api_key: str = Field(default='', max_length=4096)
     enabled: bool = False
     timeout_seconds: int = Field(default=120, ge=10, le=300)
+    max_output_tokens: int = Field(default=4096, ge=256, le=32768, strict=True)
 
     @field_validator('base_url')
     @classmethod

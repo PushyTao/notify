@@ -265,3 +265,15 @@ def test_chunked_body_limit_without_content_length(client):
     assert response.status_code == 413
     small = (part for part in [b'{"password":', b'"strong-password-123"}'])
     assert client.post('/api/login', content=small, headers={'Content-Type':'application/json'}).status_code == 200
+
+
+def test_summary_budget_for_saved_model(client):
+    h = login(client)
+    url = '/api/admin/models'
+    body = dict(name='MiMo', model_id='mimo-v2.6-flash', base_url='https://api.example')
+    assert client.post(url, headers=h, json=body).is_success
+    model, = client.get('/api/admin/state').json()['models']
+    assert model['max_output_tokens'] == 4096
+    assert client.put(url+'/1', headers=h, json=dict(body, max_output_tokens=8192)).is_success
+    assert client.get('/api/admin/state').json()['models'][0]['max_output_tokens'] == 8192
+    assert client.put(url+'/1', headers=h, json=dict(body, max_output_tokens=-1)).status_code == 422

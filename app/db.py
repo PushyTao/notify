@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS market_lease (
 '''
 
 
+def _upgrade_models(db):
+    # 多个容器可能同时首次启动，在同一写事务中检查并补齐旧表字段。
+    db.execute('BEGIN IMMEDIATE')
+    names = {row['name'] for row in db.execute('PRAGMA table_info(models)')}
+    if 'max_output_tokens' not in names:
+        db.execute('ALTER TABLE models ADD COLUMN max_output_tokens INTEGER NOT NULL DEFAULT 4096')
+    db.commit()
+
+
 class Store:
     def __init__(self, path):
         self.path = str(path)
@@ -72,6 +81,7 @@ class Store:
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.executescript(SCHEMA)
+            _upgrade_models(db)
             from app.monitor import SCHEMA as monitoring
             db.executescript(monitoring)
             from app.replay import init_db

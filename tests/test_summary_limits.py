@@ -28,3 +28,9 @@ def test_generic_protocol_unchanged(monkeypatch):
     api._completion(dict(MIMO, model_id='deepseek-chat'), 'prompt', 'text', 800)
     assert calls[0]['max_tokens'] == 800 and 'max_completion_tokens' not in calls[0]
     assert 'thinking' not in calls[0]
+
+
+def test_full_summary_budget(monkeypatch):
+    calls = capture(monkeypatch)
+    api.summarize('文'*5689, MIMO, 'prompt')
+    assert calls[0]['max_completion_tokens'] == 4096
