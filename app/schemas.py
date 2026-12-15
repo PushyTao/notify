@@ -85,15 +85,17 @@ class CookieImport(StrictModel):
     user_agent: str = Field(min_length=1, max_length=2000)
 
 
+ASR_LIMITS = {'media_limit_mib': 1024, 'media_timeout_seconds': 1800, 'audio_limit_minutes': 120}
+
+
 def validate_settings(group, values):
     from app.config import DEFAULTS, SECRETS
     if group not in DEFAULTS or not values.keys() <= DEFAULTS[group].keys():
         raise ValueError('未知设置字段')
     for key, value in values.items():
-        if key in ('media_limit_mib', 'media_timeout_seconds'):
-            maximum = {'media_limit_mib': 1024, 'media_timeout_seconds': 1800}[key]
-            if type(value) is not int or not 1 <= value <= maximum:
-                raise ValueError('下载设置超出范围')
+        if key in ASR_LIMITS:
+            if type(value) is not int or not 1 <= value <= ASR_LIMITS[key]:
+                raise ValueError('转写设置超出范围')
         elif key == 'dtk_timeout_seconds':
             if type(value) is not int or not 1 <= value <= 300:
                 raise ValueError('DTK 任务等待时间必须为 1 至 300 秒的整数')

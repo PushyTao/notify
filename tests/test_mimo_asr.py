@@ -16,7 +16,7 @@ def audio(monkeypatch):
     def prepare(seconds):
         pcm = b'\x01\x00' * (16000 * seconds)
         monkeypatch.setattr(adapters, '_download_media', lambda url, path, cfg: path.write_bytes(b'video'))
-        def extract(media, wav):
+        def extract(media, wav, settings):
             paths.extend([media, wav])
             with wave.open(str(wav), 'wb') as out:
                 out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
@@ -109,6 +109,44 @@ def test_mimo_custom_url_and_auto_language(monkeypatch, audio):
         return httpx.Response(200, json=completion())
     transport(monkeypatch, handler)
     assert adapters.transcribe('https://media.example/video', {**MIMO, 'base_url': 'https://gateway.example/v1', 'language': ''}) == '转写结果'
+
+
+@pytest.mark.parametrize('backend', ['mimo', 'api', 'local'])
+def test_11m39s_audio_preserves_tail_in_order(monkeypatch, audio, backend):
+    _, paths = audio(699)
+    durations = []
+
+    def inspect(wav):
+        with wave.open(wav, 'rb') as part:
+            durations.append(part.getnframes()/16000)
+        return str(len(durations))
+
+    def request(*args, **kw):
+        if backend == 'mimo':
+            payload = kw['json']['messages'][0]['content'][0]['input_audio']['data']
+            return 200, completion(inspect(io.BytesIO(base64.b64decode(payload.split(',')[1]))))
+        return 200, {'text': inspect(kw['files']['file'][1])}
+
+    class Local:
+        def transcribe(self, path, **kw):
+            return [SimpleNamespace(text=inspect(path))], None
+
+    monkeypatch.setattr(adapters, '_json_request', request)
+    monkeypatch.setattr(adapters, '_whisper', lambda *args: Local())
+    cfg = {'backend': backend, 'base_url': 'https://api.example/v1', 'api_key': 'secret'}
+    text = adapters.transcribe('https://media.example/video', cfg)
+    assert durations == ([60]*11 + [39] if backend == 'mimo' else [600, 99])
+    assert text.splitlines() == [str(i+1) for i in range(len(durations))]
+    assert all(not p.exists() for p in paths)
+
+
+def test_generic_asr_does_not_publish_only_first_segment(monkeypatch, audio):
+    _, paths = audio(601)
+    results = iter([{'text': '第一段'}, {'text': ''}])
+    monkeypatch.setattr(adapters, '_json_request', lambda *a, **kw: (200, next(results)))
+    with pytest.raises(adapters.IntegrationError):
+        adapters.transcribe('https://media.example/v', {'backend': 'api', 'base_url': 'https://api.example'})
+    assert all(not p.exists() for p in paths)
 
 
 def test_local_and_generic_asr_still_work(monkeypatch, audio):

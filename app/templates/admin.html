@@ -206,7 +206,9 @@
         {{ field('api_key', '转写 API 密钥', 'password', false, 'autocomplete="off"') }}
         {{ field('media_limit_mib', '媒体下载上限（MiB）', 'number', true, 'min="1" max="1024" value="512"') }}
         {{ field('media_timeout_seconds', '下载超时（秒）', 'number', true, 'min="1" max="1800" value="300"') }}
+        {{ field('audio_limit_minutes', '音频时长上限（分钟）', 'number', true, 'min="1" max="120" value="60"') }}
       </div>
+      <p class="hint">单个文件最多 1024 MiB，下载超时最多 1800 秒，音频最长 120 分钟。长音频分段转写，云端可能按段计费。</p>
       <p id="asr-hint" class="hint" aria-live="polite"></p>
       {{ config_button('保存转写配置') }}
     </form>

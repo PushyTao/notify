@@ -1,5 +1,6 @@
 import httpx
 import pytest
+import wave
 
 from app import integrations as media
 from app.schemas import validate_settings
@@ -46,3 +47,23 @@ def test_download_settings_are_bounded_integers():
                         ('media_timeout_seconds', 0), ('media_timeout_seconds', 1801)]:
         with pytest.raises(ValueError):
             validate_settings('asr', {name: value})
+
+
+def test_duration_limit_checks_audio_frames_and_settings(monkeypatch, tmp_path):
+    wav = tmp_path/'audio.wav'
+    with wave.open(str(wav), 'wb') as out:
+        out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        out.writeframes(b'\x00\x00' * (16000*60 + 1))
+    commands = []
+    def run(args, **kw):
+        commands.append(args)
+        return media.subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(media.subprocess, 'run', run)
+    media._extract_audio('input', wav)
+    assert commands[0][commands[0].index('-t')+1] == '3601'
+    with pytest.raises(media.IntegrationError, match='1 分钟'):
+        media._extract_audio('input', wav, {'audio_limit_minutes': 1})
+    validate_settings('asr', {'audio_limit_minutes': 60})
+    for invalid in (0, False, 121, '30'):
+        with pytest.raises(ValueError):
+            validate_settings('asr', {'audio_limit_minutes': invalid})

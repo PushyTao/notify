@@ -266,7 +266,7 @@ def test_download_pins_public_ip_and_checks_redirect(monkeypatch, adapters):
 def test_transcription_rejects_blank_api_result_and_removes_media(monkeypatch, adapters):
     files = []
 
-    def audio(media, wav):
+    def audio(media, wav, settings):
         files.extend([media, wav])
         with wave.open(str(wav), 'wb') as output:
             output.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))

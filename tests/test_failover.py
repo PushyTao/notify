@@ -123,7 +123,7 @@ def test_remote_failure_reuses_audio_and_switches_to_whisper(client, monkeypatch
     assert client.put(API + '/whisper', json={'enabled': True, 'model': 'tiny'}).is_success
     paths = []
 
-    def extract(media, wav):
+    def extract(media, wav, settings):
         paths.append(wav)
         with wave.open(str(wav), 'wb') as stream:
             stream.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))

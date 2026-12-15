@@ -12,7 +12,7 @@ DEFAULTS = {
     'collector': {'base_url': 'http://collector:8000', 'api_key': '', 'cookie': '', 'identity_id': '',
                   'third_party_url': '', 'third_party_api_key': '', 'max_pages': 20, 'dtk_timeout_seconds': 90},
     'asr': {'backend': 'local', 'base_url': '', 'api_key': '', 'model': 'small', 'language': 'zh', 'cache_dir': 'data/models',
-            'media_limit_mib': 512, 'media_timeout_seconds': 300},
+            'media_limit_mib': 512, 'media_timeout_seconds': 300, 'audio_limit_minutes': 60},
     'smtp': {'host': '', 'port': 587, 'username': '', 'password': '', 'from_email': '', 'tls': 'starttls'},
     'prompt': {'text': DEFAULT_PROMPT},
 }

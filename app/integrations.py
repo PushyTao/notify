@@ -59,7 +59,7 @@ DOUYIN_MEDIA_HEADERS = {
     'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                    '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'),
 }
-AUDIO_SECONDS = 12 * 60
+ASR_SEGMENT_SECONDS = 600
 MIMO_SEGMENT_SECONDS = 60
 SUMMARY_CHARS = 6000
 SUMMARY_CHUNKS = 32
@@ -554,7 +554,8 @@ def _download_media(media_url, path, settings=None):
     raise IntegrationError('媒体重定向次数超过限制')
 
 
-def _extract_audio(media, wav):
+def _extract_audio(media, wav, settings=None):
+    minutes = (settings or {}).get('audio_limit_minutes', DEFAULTS['asr']['audio_limit_minutes'])
     # Allow only standalone formats. Playlists / demuxers that read other
     # resources are excluded, and network protocols are disabled in ffmpeg.
     try:
@@ -562,14 +563,14 @@ def _extract_audio(media, wav):
             'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
             '-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm,mp3,wav,aac,flac,ogg,mpegts',
             '-threads', '1', '-i', str(media), '-map', '0:a:0', '-vn', '-sn', '-dn',
-            '-t', str(AUDIO_SECONDS + 1), '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(wav),
+            '-t', str(minutes * 60 + 1), '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(wav),
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90, check=False)
         if result.returncode:
             raise IntegrationError('媒体没有音轨或无法读取音频')
         with wave.open(str(wav), 'rb') as stream:
             frames = stream.getnframes()
-            if frames > AUDIO_SECONDS * 16000:
-                raise IntegrationError('音频时长超过 12 分钟')
+            if frames > minutes * 60 * 16000:
+                raise IntegrationError(f'音频时长超过 {minutes} 分钟，可在设置 → 语音转写中调整')
             if not frames:
                 raise IntegrationError('媒体没有可用音轨')
     except FileNotFoundError:
@@ -621,9 +622,26 @@ def prepared_audio(media_url, settings):
     with TemporaryDirectory(prefix='notify-media-') as temp:
         media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
         _download_media(media_url, media, settings)
-        _extract_audio(media, wav)
+        _extract_audio(media, wav, settings)
         media.unlink(missing_ok=True)
         yield wav
+
+
+def _transcribe_parts(wav, recognize):
+    # 单段约 18.3 MiB，按帧切分，复用临时文件，保留原音频供本地回退。
+    with wave.open(str(wav), 'rb') as source:
+        frames = ASR_SEGMENT_SECONDS * source.getframerate()
+        if source.getnframes() <= frames:
+            return recognize(wav)
+        texts = []
+        with TemporaryDirectory(prefix='notify-asr-') as temp:
+            part = Path(temp) / 'part.wav'
+            while pcm := source.readframes(frames):
+                with wave.open(str(part), 'wb') as segment:
+                    segment.setparams(source.getparams())
+                    segment.writeframes(pcm)
+                texts.append(recognize(part))
+        return '\n'.join(filter(None, texts))
 
 
 def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
@@ -651,16 +669,28 @@ def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
                 data = {'model': model, 'response_format': 'json'}
                 if language:
                     data['language'] = language
-                with wav.open('rb') as audio:
-                    _, result = _json_request('POST', endpoint, '语音转写 API', timeout=90, headers=headers,
-                                              data=data, files={'file': ('audio.wav', audio, 'audio/wav')})
-                record_usage(model,result,wav=wav)
-                transcript = _text(result.get('text')) if result.get('error') is None else ''
+
+                def recognize_api(part):
+                    with part.open('rb') as audio:
+                        _, result = _json_request('POST', endpoint, '语音转写 API', timeout=90, headers=headers,
+                                                  data=data, files={'file': ('audio.wav', audio, 'audio/wav')})
+                    record_usage(model, result, wav=part)
+                    text = _text(result.get('text')) if result.get('error') is None else ''
+                    if not text:
+                        raise IntegrationError('语音转写 API 未返回完整转写')
+                    return text
+
+                transcript = _transcribe_parts(wav, recognize_api)
             else:
                 whisper = _whisper(model, _text(settings.get('cache_dir')) or None)
-                segments, _ = whisper.transcribe(str(wav), language=language, vad_filter=True)
-                transcript = '\n'.join(line for part in segments if (line := _text(part.text)))
-                record_usage(model,{},wav=wav)
+
+                def recognize_local(part):
+                    segments, _ = whisper.transcribe(str(part), language=language, vad_filter=True)
+                    text = '\n'.join(line for segment in segments if (line := _text(segment.text)))
+                    record_usage(model, {}, wav=part)
+                    return text
+
+                transcript = _transcribe_parts(wav, recognize_local)
     except IntegrationError:
         raise
     except Exception:
