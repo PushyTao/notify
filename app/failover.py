@@ -176,6 +176,8 @@ def transcribe(store, settings, video, integrations, media_url, *, alternate=Non
     # 先准备音频，换流和下载失败都不计作模型调用。
     prepare = getattr(integrations, 'prepared_audio', None)
     with (prepare(media_url, cfg, alternate=alternate, run_stage=run_stage) if prepare else nullcontext()) as wav:
+        # 首次提取失败后可能在同一次任务中换流成功。
+        video['_stage'] = 'asr'
         audio = {'audio_path': wav} if wav is not None else {}
         result, error = _attempt(store, video, 'asr', backend, model, False,
                                  lambda: integrations.transcribe(media_url, cfg, **audio))

@@ -1,4 +1,5 @@
 import time
+import pytest
 
 from app.config import Settings
 from app.db import Store
@@ -59,7 +60,8 @@ def test_disabled_subscriber_not_claimed_and_final_crash_visible(tmp_path):
     assert store.one('SELECT status FROM videos')['status'] == 'failed'
 
 
-def test_missing_track_retries_default_stream_in_same_task(tmp_path, monkeypatch):
+@pytest.mark.parametrize('asr_fails', [False, True])
+def test_missing_track_retries_default_stream_in_same_task(tmp_path, monkeypatch, asr_fails):
     import wave
     from app import integrations as api
     store = Store(tmp_path/'media.db')
@@ -85,11 +87,18 @@ def test_missing_track_retries_default_stream_in_same_task(tmp_path, monkeypatch
     monkeypatch.setattr(api, '_download_media', download)
     monkeypatch.setattr(api.subprocess, 'run', ffmpeg)
     from types import SimpleNamespace
-    whisper = SimpleNamespace(transcribe=lambda *a, **kw: ([SimpleNamespace(text='转写')], None))
+    def transcribe(*a, **kw):
+        if asr_fails:
+            raise api.IntegrationError('识别失败')
+        return [SimpleNamespace(text='转写')], None
+    whisper = SimpleNamespace(transcribe=transcribe)
     monkeypatch.setattr(api, '_whisper', lambda *a: whisper)
     monkeypatch.setattr(api, 'summarize', lambda *a: '完成')
     assert Worker(store, settings, api).step('videos')
     assert urls == ['https://media.example/small','https://media.example/main']
+    if asr_fails:
+        assert store.all("SELECT kind FROM activity WHERE kind LIKE '%_error'")==[{'kind':'asr_error'}]
+        return
     assert store.one('SELECT status,attempts FROM videos') == {'status':'complete', 'attempts':1}
     assert store.one("SELECT count(*) n FROM model_attempts WHERE stage='asr'")['n'] == 1
     assert not store.all("SELECT * FROM activity WHERE kind LIKE '%_error'")
