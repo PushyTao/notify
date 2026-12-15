@@ -8,6 +8,7 @@ from fastapi import Depends
 from pydantic import Field, model_validator
 
 from app.monitor import ZONE, read, write
+from app.security import STAGES
 from app.schemas import EmailInput, StrictModel
 
 
@@ -37,7 +38,8 @@ def install(app, store, admin):
 
 def problems(store,now):
     result={}
-    for key,label,success in [('asr','语音转写','completed'),('summary','AI 总结','completed'),('mail','邮件投递','sent')]:
+    for key,label in STAGES.items():
+        success = {'summary':'completed', 'mail':'sent'}.get(key, key+'_ok')
         events=store.all("""SELECT kind FROM activity WHERE kind IN (?,?) AND at>=?
                             ORDER BY id DESC LIMIT 3""",(key+'_error',success,now-86400))
         if len(events)==3 and all(e['kind']!=success for e in events):
@@ -104,7 +106,7 @@ def daily(store, settings, snapshot, now, sender=send):
     lines = [
         f"截至北京时间 {local:%H:%M}，启用博主 {v['authors']} 位",
         f"今日新增视频 {t['found']}，处理完成 {t['completed']}，发信成功 {t['sent']} 封",
-        f"失败次数 · 转写 {t['asr_error']}，总结 {t['summary_error']}，邮件 {t['mail_error']}",
+        '失败次数 · ' + '，'.join(f"{name} {t.get(key+'_error',0)}" for key,name in STAGES.items()),
         f"Redis 队列 {v.get('queue','—')}，DTK 待处理 {v.get('queued','—')}，磁盘使用 {v['disk']}%",
         '上次备份 · '+(datetime.fromtimestamp(v['last_backup'],ZONE).strftime('%Y-%m-%d %H:%M')
                      if v.get('last_backup') else '未上报'),

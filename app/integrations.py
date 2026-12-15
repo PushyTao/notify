@@ -662,12 +662,15 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
 
 
 @contextmanager
-def prepared_audio(media_url, settings, *, alternate=None):
+def prepared_audio(media_url, settings, *, alternate=None, run_stage=None):
+    def run(name, call, *args):
+        return run_stage(name, call, *args) if run_stage else call(*args)
+
     with TemporaryDirectory(prefix='notify-media-') as temp:
         media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
-        _download_media(media_url, media, settings)
+        run('download', _download_media, media_url, media, settings)
         try:
-            _extract_audio(media, wav, settings)
+            run('extract', _extract_audio, media, wav, settings)
         except IntegrationError as exc:
             if exc.code != 'NO_AUDIO' or alternate is None:
                 raise
@@ -676,8 +679,8 @@ def prepared_audio(media_url, settings, *, alternate=None):
             fallback = alternate()
             if not fallback or fallback == media_url:
                 raise
-            _download_media(fallback, media, settings)
-            _extract_audio(media, wav, settings)
+            run('download', _download_media, fallback, media, settings)
+            run('extract', _extract_audio, media, wav, settings)
         media.unlink(missing_ok=True)
         yield wav
 

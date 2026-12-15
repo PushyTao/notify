@@ -92,3 +92,36 @@ def test_missing_track_retries_default_stream_in_same_task(tmp_path, monkeypatch
     assert urls == ['https://media.example/small','https://media.example/main']
     assert store.one('SELECT status,attempts FROM videos') == {'status':'complete', 'attempts':1}
     assert store.one("SELECT count(*) n FROM model_attempts WHERE stage='asr'")['n'] == 1
+    assert not store.all("SELECT * FROM activity WHERE kind LIKE '%_error'")
+
+
+def test_worker_distinguishes_media_and_model_failures(tmp_path, monkeypatch):
+    from app import integrations as api
+    from app.alerts import problems
+    from app.monitor import metrics
+    store = Store(tmp_path/'stages.db')
+    cfg = Settings(store, 's'*40)
+    with store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('作者','abc',1)")
+        db.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url)
+                      VALUES('723',1,'作者',1,'t','https://example.com','')""")
+    worker = Worker(store, cfg, api)
+
+    def fail(*args, **kwargs):
+        raise api.IntegrationError('故障')
+    for name, stage in [('refresh_media','collect'), ('_download_media','download'),
+                        ('_extract_audio','extract'), ('transcribe','asr'), ('summarize','summary')]:
+        with monkeypatch.context() as m:
+            m.setattr(api,'refresh_media',lambda *a: 'https://example.com/a')
+            m.setattr(api,'_download_media',lambda *a: None)
+            m.setattr(api,'_extract_audio',lambda *a: None)
+            m.setattr(api,'transcribe',lambda *a, **kw: '识别成功')
+            m.setattr(api,name,fail)
+            with store.connect() as db:
+                db.execute("UPDATE videos SET attempts=0,next_run=0,status='pending',media_url='',transcript=''")
+            assert worker.step('videos')
+            assert store.one('SELECT kind FROM activity ORDER BY id DESC LIMIT 1')['kind']==stage+'_error'
+    assert metrics(store, time.time())['asr_error']==1
+    assert not problems(store, time.time())
+    assert store.one('SELECT count(*) n FROM model_attempts')['n']==2
+    assert store.one("SELECT count(*) n FROM activity WHERE kind='asr_ok'")['n']==1

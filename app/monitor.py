@@ -23,10 +23,14 @@ CREATE INDEX IF NOT EXISTS activity_time ON activity(at);
 CREATE TRIGGER IF NOT EXISTS activity_new AFTER INSERT ON videos BEGIN
  INSERT INTO activity(kind,ref) VALUES ('found',NEW.id);
 END;
-CREATE TRIGGER IF NOT EXISTS activity_video AFTER UPDATE OF status ON videos
- WHEN NEW.status != OLD.status AND NEW.status IN ('complete','retry','failed') BEGIN
- INSERT INTO activity(kind,ref) VALUES (CASE WHEN NEW.status='complete' THEN 'completed'
- WHEN NEW.transcript='' THEN 'asr_error' ELSE 'summary_error' END,NEW.id);
+DROP TRIGGER IF EXISTS activity_video;
+CREATE TRIGGER IF NOT EXISTS activity_completed AFTER UPDATE OF status ON videos
+ WHEN NEW.status != OLD.status AND NEW.status='complete' BEGIN
+ INSERT INTO activity(kind,ref) VALUES ('completed',NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS activity_transcribed AFTER UPDATE OF transcript ON videos
+ WHEN OLD.transcript='' AND NEW.transcript!='' BEGIN
+ INSERT INTO activity(kind,ref) VALUES ('asr_ok',NEW.id);
 END;
 DROP TRIGGER IF EXISTS activity_mail;
 CREATE TRIGGER IF NOT EXISTS activity_mail_batch AFTER UPDATE OF status ON deliveries
@@ -51,7 +55,8 @@ def write(store, key, value):
 
 def metrics(store, now):
     start = datetime.fromtimestamp(now, ZONE).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
-    totals = {k:0 for k in ('found','completed','sent','asr_error','summary_error','mail_error')}
+    totals = {k:0 for k in ('found','completed','sent','collect_error','download_error','extract_error',
+                           'asr_error','summary_error','mail_error')}
     for row in store.all('SELECT kind,count(*) n FROM activity WHERE at>=? AND at<? GROUP BY kind',
                          (start,start+86400)):
         totals[row['kind']] = row['n']

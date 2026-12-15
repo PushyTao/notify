@@ -38,7 +38,7 @@ class Worker:
             else:
                 self.service.deliver(task,self.integrations.send_email)
         except Exception as exc:
-            error = task_error(table,exc,time.time())
+            error = task_error(table,exc,time.time(),task.get('_stage'))
             logger.warning('%s task %s: %s',table,task['id'],error)
             self.store.fail(table,task,error)
         return True

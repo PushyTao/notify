@@ -22,6 +22,7 @@
       const age=v.oldest ? Math.max(0,Math.floor(data.at-v.oldest))+" 秒" : "—";
       const metrics=[
         ["今日新增", t.found],["今日完成", t.completed],["今日发信", t.sent],
+        ["视频采集失败次数",t.collect_error],["媒体下载失败次数",t.download_error],["音频提取失败次数",t.extract_error],
         ["转写失败次数",t.asr_error],["总结失败次数",t.summary_error],["发信失败次数",t.mail_error],
         ["Redis 队列",v.queue],["DTK 待处理",v.queued],["最早已等待",age],
         ["磁盘用量",v.disk==null?"—":v.disk+"%"],["Redis 内存",v.redis_memory==null?"—":v.redis_memory+"%"]

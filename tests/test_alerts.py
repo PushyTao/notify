@@ -50,5 +50,17 @@ def test_failure_streak_clears_on_success(tmp_path):
         db.executemany("INSERT INTO activity(kind,ref,at) VALUES(?,1,100)", [('asr_error',)]*3+[('mail_error',)]*3)
     assert set(problems(store,110))=={'asr','mail'}
     with store.connect() as db:
-        db.execute("INSERT INTO activity(kind,ref,at) VALUES('completed',1,120)")
+        db.execute("INSERT INTO activity(kind,ref,at) VALUES('asr_ok',1,120)")
     assert set(problems(store,130))=={'mail'}
+
+
+def test_summary_success_from_cached_text_does_not_clear_failed_asr(tmp_path):
+    store=Store(tmp_path/'stages.db')
+    with store.connect() as db:
+        for stage in ('download','extract','collect','asr','summary'):
+            db.executemany('INSERT INTO activity(kind,ref,at) VALUES(?,1,100)', [(stage+'_error',)]*3)
+        db.execute("INSERT INTO activity(kind,ref,at) VALUES('completed',2,110)")
+    assert set(problems(store,120)) == {'collect','download','extract','asr'}
+    with store.connect() as db:
+        db.execute("INSERT INTO activity(kind,ref,at) VALUES('asr_ok',2,125)")
+    assert set(problems(store,130)) == {'collect','download','extract'}

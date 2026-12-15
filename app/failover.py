@@ -136,7 +136,7 @@ def summarize(store, settings, video, integrations, transcript, prompt):
     raise error
 
 
-def transcribe(store, settings, video, integrations, media_url, *, alternate=None):
+def transcribe(store, settings, video, integrations, media_url, *, alternate=None, run_stage=None):
     cfg = settings.get('asr')
     backend = cfg.get('backend') or 'local'
     default = {'local': 'small', 'mimo': 'mimo-v2.5-asr', 'api': 'whisper-1'}
@@ -144,7 +144,7 @@ def transcribe(store, settings, video, integrations, media_url, *, alternate=Non
     policy = _whisper_policy(store)
     # 先准备音频，换流和下载失败都不计作模型调用。
     prepare = getattr(integrations, 'prepared_audio', None)
-    with (prepare(media_url, cfg, alternate=alternate) if prepare else nullcontext()) as wav:
+    with (prepare(media_url, cfg, alternate=alternate, run_stage=run_stage) if prepare else nullcontext()) as wav:
         audio = {'audio_path': wav} if wav is not None else {}
         result, error = _attempt(store, video, 'asr', backend, model, False,
                                  lambda: integrations.transcribe(media_url, cfg, **audio))

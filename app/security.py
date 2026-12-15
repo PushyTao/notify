@@ -26,8 +26,12 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def task_error(table, error, now):
-    step = {'authors':'博主采集', 'videos':'视频处理', 'deliveries':'邮件投递'}[table]
+STAGES = {'collect': '视频采集', 'download': '媒体下载', 'extract': '音频提取',
+          'asr': '语音转写', 'summary': 'AI 总结', 'mail': '邮件投递'}
+
+
+def task_error(table, error, now, stage=None):
+    step = STAGES.get(stage) or {'authors':'博主采集', 'videos':'视频处理', 'deliveries':'邮件投递'}[table]
     at = datetime.fromtimestamp(now, ZoneInfo('Asia/Shanghai'))
     return f'{at:%Y-%m-%d %H:%M:%S} · {step} · {safe_error(error)}'
 

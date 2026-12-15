@@ -212,8 +212,10 @@ class Store:
         with self.connect() as db:
             if table == 'authors':
                 delay = retry_delay(db, task, delay)
-            db.execute(f'UPDATE {table} SET error=?,next_run=?,lease_until=0,lease_owner=NULL{status} WHERE id=? AND lease_owner=?',
-                       (error[:500], time.time() + delay, task['id'], task['lease_owner']))
+            updated = db.execute(f'UPDATE {table} SET error=?,next_run=?,lease_until=0,lease_owner=NULL{status} WHERE id=? AND lease_owner=?',
+                                 (error[:500], time.time() + delay, task['id'], task['lease_owner']))
+            if updated.rowcount and table == 'videos' and task.get('_stage'):
+                db.execute('INSERT INTO activity(kind,ref) VALUES(?,?)', (task['_stage']+'_error',task['id']))
 
 
 def assert_owner(db, table, task):
