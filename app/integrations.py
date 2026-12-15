@@ -27,6 +27,7 @@ from app.usage import record as record_usage
 import httpx
 
 from app.dtk_tasks import DtkRequest
+from app.config import DEFAULTS
 
 
 class IntegrationError(RuntimeError):
@@ -47,8 +48,7 @@ class _DtkTaskMissing(IntegrationError):
 
 HTTP_SECONDS = 35
 JSON_LIMIT = 4 * 1024 * 1024
-MEDIA_LIMIT = 128 * 1024 * 1024
-MEDIA_SECONDS = 90
+MIB = 1024 * 1024
 DOUYIN_MEDIA_DOMAINS = (
     'douyinvod.com', 'zjcdn.com', 'douyinpic.com', 'douyinstatic.com',
     'iesdouyin.com', 'douyin.com', 'bytecdn.cn', 'byteimg.com', 'pstatp.com',
@@ -490,9 +490,17 @@ def _public_ip(host, port):
     return str(min(addresses, key=lambda address: address.version))
 
 
-def _download_media(media_url, path):
+def _download_media(media_url, path, settings=None):
     url = _web_url(media_url, '媒体链接')
-    deadline = monotonic() + MEDIA_SECONDS
+    cfg = {**DEFAULTS['asr'], **(settings or {})}
+    limit = cfg['media_limit_mib']
+    timeout = cfg['media_timeout_seconds']
+    deadline = monotonic() + timeout
+
+    def check_size(size, label):
+        if size > limit * MIB:
+            raise IntegrationError(f'媒体大小超过下载限制（{label} {size/MIB:.2f} MiB，上限 {limit} MiB），'
+                                   '可在设置 → 语音转写中调整')
     try:
         for _ in range(5):
             port = url.port or (443 if url.scheme == 'https' else 80)
@@ -503,7 +511,7 @@ def _download_media(media_url, path):
             pinned_url = url.copy_with(host=address)
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise IntegrationError('媒体下载超时')
+                raise IntegrationError(f'媒体下载超时（上限 {timeout} 秒）')
             headers = {'Host': url.netloc.decode('ascii'), 'Accept-Encoding': 'identity'}
             # DTK's media planner supplies public headers for Douyin CDN requests.
             domain = host.lower().rstrip('.')
@@ -526,18 +534,17 @@ def _download_media(media_url, path):
                     if response.status_code != 200:
                         raise IntegrationError(f'媒体服务返回 HTTP {response.status_code}')
                     length = response.headers.get('Content-Length')
-                    if length and length.isascii() and length.isdigit() and (
-                        len(length) > 10 or int(length) > MEDIA_LIMIT
-                    ):
-                        raise IntegrationError('媒体大小超过下载限制')
+                    if length and length.isascii() and length.isdigit():
+                        if len(length) > 20:
+                            raise IntegrationError('媒体服务返回的文件大小无效')
+                        check_size(int(length), '服务端声明')
                     total = 0
                     with path.open('wb') as output:
                         for chunk in response.iter_raw():
                             if monotonic() > deadline:
-                                raise IntegrationError('媒体下载超时')
+                                raise IntegrationError(f'媒体下载超时（上限 {timeout} 秒）')
                             total += len(chunk)
-                            if total > MEDIA_LIMIT:
-                                raise IntegrationError('媒体大小超过下载限制')
+                            check_size(total, '已接收至少')
                             output.write(chunk)
                     if not total:
                         raise IntegrationError('媒体文件为空')
@@ -610,11 +617,12 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
 
 
 @contextmanager
-def prepared_audio(media_url):
+def prepared_audio(media_url, settings):
     with TemporaryDirectory(prefix='notify-media-') as temp:
         media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
-        _download_media(media_url, media)
+        _download_media(media_url, media, settings)
         _extract_audio(media, wav)
+        media.unlink(missing_ok=True)
         yield wav
 
 
@@ -636,7 +644,7 @@ def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
         endpoint = _endpoint(_text(settings.get('base_url')) or 'https://api.xiaomimimo.com/v1',
                              '/chat/completions', '小米 MiMo ASR 地址')
     try:
-        with (nullcontext(audio_path) if audio_path is not None else prepared_audio(media_url)) as wav:
+        with (nullcontext(audio_path) if audio_path is not None else prepared_audio(media_url, settings)) as wav:
             if backend == 'mimo':
                 transcript = _mimo_transcribe(wav, endpoint, headers, model, language)
             elif backend == 'api':

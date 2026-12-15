@@ -15,7 +15,7 @@ def audio(monkeypatch):
     paths = []
     def prepare(seconds):
         pcm = b'\x01\x00' * (16000 * seconds)
-        monkeypatch.setattr(adapters, '_download_media', lambda url, path: path.write_bytes(b'video'))
+        monkeypatch.setattr(adapters, '_download_media', lambda url, path, cfg: path.write_bytes(b'video'))
         def extract(media, wav):
             paths.extend([media, wav])
             with wave.open(str(wav), 'wb') as out:

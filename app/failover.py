@@ -143,7 +143,7 @@ def transcribe(store, settings, video, integrations, media_url):
     policy = _whisper_policy(store)
     if backend in ('api', 'mimo') and policy['enabled']:
         # 在转写之前准备完整音频。下载或解码失败时不尝试其他模型。
-        with integrations.prepared_audio(media_url) as wav:
+        with integrations.prepared_audio(media_url, cfg) as wav:
             result, error = _attempt(store, video, 'asr', backend, model, False,
                                      lambda: integrations.transcribe(media_url, cfg, audio_path=wav))
             if error is not None and _whisper_policy(store) == policy:

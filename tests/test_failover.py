@@ -137,7 +137,7 @@ def test_remote_failure_reuses_audio_and_switches_to_whisper(client, monkeypatch
             assert Path(path) == paths[0] and language is None
             return iter([SimpleNamespace(text='本地全文')]), None
 
-    monkeypatch.setattr(integrations, '_download_media', lambda url, path: path.write_bytes(b'media'))
+    monkeypatch.setattr(integrations, '_download_media', lambda url, path, cfg: path.write_bytes(b'media'))
     monkeypatch.setattr(integrations, '_extract_audio', extract)
     monkeypatch.setattr(integrations, '_json_request', unavailable)
     monkeypatch.setattr(integrations, '_whisper', lambda model, cache: Whisper() if model == 'tiny' else None)
