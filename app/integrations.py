@@ -754,15 +754,28 @@ def _completion(model, instruction, message, output_limit=None):
     }
     if mimo:
         body['thinking'] = {'type': 'enabled' if model.get('thinking') else 'disabled'}
-    _, payload = _json_request('POST', url, '总结模型', headers=headers,
-                               timeout=_seconds(model.get('timeout_seconds', model.get('timeout'))), json=body)
-    record_usage(model_id,payload)
-    choices = payload.get('choices')
-    choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
-    result = _text(_object(choice.get('message')).get('content'))
-    if payload.get('error') is not None or not result or choice.get('finish_reason') in ('length', 'content_filter'):
-        raise IntegrationError('总结模型未返回完整的文本结果')
-    return result
+    timeout = _seconds(model.get('timeout_seconds', model.get('timeout')))
+    for attempt in range(2):
+        _, payload = _json_request('POST', url, '总结模型', headers=headers, timeout=timeout, json=body)
+        record_usage(model_id, payload)
+        if payload.get('error') is not None:
+            raise IntegrationError('总结接口返回错误，请核对模型、额度和参数')
+        choices = payload.get('choices')
+        choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
+        reason = choice.get('finish_reason')
+        if reason == 'length':
+            if attempt == 0:
+                body = {**body, budget: body[budget] * 2}
+                continue
+            raise IntegrationError(f'总结输出达到 {body[budget]} Token 上限（length），请调整模型输出额度')
+        if reason == 'content_filter':
+            raise IntegrationError('总结模型触发内容过滤（content_filter）')
+        if reason == 'repetition_truncation':
+            raise IntegrationError('总结模型因重复输出被截断（repetition_truncation）')
+        result = _text(_object(choice.get('message')).get('content'))
+        if not result:
+            raise IntegrationError('总结模型未返回正文，请检查模型及深度思考设置')
+        return result
 
 
 def _chunks(text):

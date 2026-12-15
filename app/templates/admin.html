@@ -149,6 +149,7 @@
       </div>
       <p class="hint" id="model-secret-status">编辑模型时，留空保留现有密钥。</p>
       {{ switch('thinking', '开启深度思考（仅小米 MiMo V2.6 总结模型）') }}
+      <p class="hint">模型因长度限制截断时，会使用双倍输出额度重试一次，可能产生额外费用。MiMo 的思考过程也占用额度。</p>
       {{ switch('enabled', '将此模型设为当前模型') }}
       {{ editor_actions('添加模型') }}
     </form>
