@@ -54,7 +54,9 @@ docker compose -f compose.yaml -f deploy/notify.collector.yaml up -d --build --w
 3. 在同一已登录的抖音浏览器会话复制 Cookie 和 User-Agent，在本项目后台导入。应用通过 [DTK 身份导入 API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/v5.1.10/src/dtk/api/routes/admin/identities.py#L753) 先校验后导入，并只保存返回的身份 UUID。DTK 负责加密存储 Cookie。身份只服务显式携带该 UUID 的请求；替换 Cookie 会新建身份，确认新身份可用后可在 DTK 控制台停用旧身份。
 4. 在本项目添加博主，采集方式选自部署，填抖音主页 URL 或 `sec_user_id`。不导入也可在 DTK 直接添加可供调度的登录身份，或手动在本项目设置已有的身份 UUID。访客列表可能缺最新视频，应用会将标记为 `guest_fallback` 的结果视为失败。登录 Cookie 失效、平台拒绝或限流时可在 DTK 控制台检查该身份的登录和请求状态。
 
-适配器调用 `GET /api/v1/douyin/user/posts`，用 `X-API-Key` 鉴权，按上游返回的游标分页。`created_at` 来自作品的原始发布时间，媒体来自 `media.video.url`，图文、直播、非公开和已删除作品不纳入。接口协议和解析字段见 [DTK API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/v5.1.10/documents/en/11-api.md#pagination) 和 [固定版本的抖音解析器](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/v5.1.10/src/dtk/platforms/douyin/parser.py#L357)。
+适配器调用 `GET /api/v1/douyin/user/posts`，用 `X-API-Key` 鉴权，按上游返回的游标分页。`created_at` 来自作品的原始发布时间。图文、直播、非公开和已删除作品不纳入。接口协议和解析字段见 [DTK API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/v5.1.10/documents/en/11-api.md#pagination) 和 [固定版本的抖音解析器](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/26299ef8649a12be82c3769b05b316fdeec8d40d/src/dtk/platforms/douyin/parser.py#L224)。
+
+长虹从 `media.video` 和 `media.streams` 中选择较小的视频流，优先按 `size_bytes` 排序，缺少大小时用码率和时长估算。无法估算时参考码率、分辨率。标记为无音轨的流会被跳过。连续失败时第三次尝试优先使用默认视频流。DTK 的 `music` 可能只是配乐，不用于转写。
 
 ## 第三方 JSON 采集
 
@@ -84,6 +86,7 @@ Authorization: Bearer <供应商 API Key>
 ```
 
 - `video_id` 是稳定字符串，`published_at` 是 Unix 秒（整数），不可用采集时间或毫秒代替。博主的后台显示名优先，空标题会显示为 `（无标题）`。
+- 可选字段 `audio_url` 必须是对应作品的完整音轨直链，包含博主讲话。长虹会优先使用它，第二次尝试时如有 `media_url` 则改用视频。没有独立音轨时只传 `media_url`。
 - 返回最近作品在前、按原始发布时间倒序的稳定分页。末页必须用 `next_cursor: null`，中间页返回非空游标字符串；可能重复的视频 ID 会去重。
 - 正常响应必须含 `items` 和 `next_cursor`。合法的空末页可用于建立基线。HTTP 错误、返回错误对象或格式不符均视为采集失败；访问受限时须返回错误。
 - 采集默认最多 20 页，上限可调至 100 页。实际有未读页、尚未读到本次应覆盖的时间窗口时会明确报错，不会拿部分结果更新基线。首次不补抓时只需要确认来源可用；有补抓数时会继续读取到覆盖最近 N 条。常规轮询会覆盖上次成功起的更新，并保留最多一天重叠。
@@ -109,11 +112,15 @@ API 模式填入兼容 OpenAI 转写协议的地址（如服务的 `/v1`）和�
 
 此方式在小米云端转写，不下载或加载本地 Whisper 模型；服务器仍需 FFmpeg 提取音频，镜像已包含。音频会发送给所配置的服务并按其规则计费。切换转写方式后重新填写对应密钥，避免沿用其他提供方的凭据；同一方式保存时密钥留空仍保留原值。想恢复本地转写，选择“本地 faster-whisper”，确认模型（默认 `small`）后保存。
 
-小米接口使用 `/chat/completions` 和 Base64 WAV 音频，与通用 API 的 `/audio/transcriptions` 协议不同，因此必须选择“小米 MiMo ASR”。程序将提取后的 16 kHz 单声道音频按最多 60 秒顺序分段，每段低于官方的 10 MB Base64 限制，读取 `choices[0].message.content` 后按顺序合并。总时长仍最多 12 分钟；任一段失败、返回空白或被截断时，整次转写失败，不保存部分全文。分段边界可能影响个别词句，财经数字和专有名词仍应核对原视频。任务重试会重新发送音频，可能重复计费。
+小米接口使用 `/chat/completions` 和 Base64 WAV 音频，与通用 API 的 `/audio/transcriptions` 协议不同，因此必须选择“小米 MiMo ASR”。程序将提取后的 16 kHz 单声道音频按最多 60 秒顺序分段，每段低于官方的 10 MB Base64 限制，读取 `choices[0].message.content` 后按顺序合并。任一段失败、返回空白或被截断时，整次转写失败，不保存部分全文。分段边界可能影响个别词句，财经数字和专有名词仍应核对原视频。任务重试会重新发送音频，可能重复计费。
 
 配置后可对一个首次补抓设为 1 的博主“立即检查”，在视频任务和 Worker 日志中确认转写结果。需要小米有效凭据和可用额度才能验证真实识别效果；保存配置本身不会调用计费接口。协议参考：[小米语音识别指南](https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/Speech-Recognition)、[API 文档](https://mimo.mi.com/docs/zh-CN/api/audio/Speech-Recognition)。
 
-媒体仅允许指向公共地址的 HTTP(S) 默认端口；每次跳转重新验证，DNS 验证后按检查通过的 IP 连接，HTTPS 仍校验证书。最多 4 次跳转、128 MiB 下载、12 分钟音频；临时媒体和音频文件在处理完成或失败后清理。重试转写时，通过 DTK 视频详情接口刷新签名媒体地址，或在第三方来源的作品列表中按视频 ID 查找。第三方来源须重新提供有效链接；作品已从列表移除或超出分页上限时，无法刷新。
+### 下载限制和重试
+
+在 **设置 → 语音转写** 调整媒体大小、下载超时和音频时长，默认分别为 512 MiB、300 秒和 60 分钟。下载时同时检查响应头与累计字节数。通用 API 和本地 Whisper 每段最多 10 分钟，约 18.3 MiB 的 WAV 文件。提取完成即删除临时媒体，处理完成或失败后清理临时音频。
+
+媒体仅允许指向公共地址的 HTTP(S) 默认端口。最多 4 次跳转，每次跳转重新验证，DNS 验证后按检查通过的 IP 连接，HTTPS 仍校验证书。重试转写时，通过 DTK 视频详情接口刷新签名媒体地址，或在第三方来源的作品列表中按视频 ID 查找。第三方来源须重新提供有效链接。作品已从列表移除或超出分页上限时，无法刷新。
 
 ## 总结模型与 SMTP
 
