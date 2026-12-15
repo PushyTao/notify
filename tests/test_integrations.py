@@ -114,6 +114,41 @@ def test_pinned_dtk_contract_normalizes_publish_time_and_media(monkeypatch, adap
     assert adapters.fetch_posts(author, {'base_url': 'http://dtk:8000', 'api_key': 'dtk-key', 'identity_id': IDENTITY}) == [post()]
 
 
+def test_dtk_selects_lighter_stream_for_poll_and_refresh_and_keeps_main_fallback(monkeypatch, adapters):
+    data = {'kind': 'video', 'content_id': '1', 'title': '示例', 'duration_ms': 699000,
+            'web_url': 'https://www.douyin.com/video/1', 'created_at': '2023-11-14T22:13:20Z',
+            'music': {'url': 'https://cdn.example/music'},
+            'media': {'video': {'url': 'https://cdn.example/main', 'size_bytes': 210000000},
+                      'streams': [None, {'url': 'file:///tmp/bad', 'size_bytes': 1},
+                                  {'url': 'https://cdn.example/silent', 'has_audio': False, 'size_bytes': 2},
+                                  {'url': 'https://cdn.example/medium', 'size_bytes': 137000000},
+                                  {'url': 'https://cdn.example/small', 'bitrate': 800000}]}}
+
+    def handler(request):
+        response = data if request.url.path.endswith('/video') else {'items': [data], 'has_more': False, 'cursor': None}
+        return httpx.Response(200, json={'success': True, 'meta': {}, 'error': None, 'data': response})
+
+    mock_http(monkeypatch, adapters, handler)
+    author = {**AUTHOR, 'provider': 'self_hosted'}
+    settings = {'base_url': 'http://dtk:8000', 'api_key': 'test'}
+    video, = adapters.fetch_posts(author, settings)
+    assert video['media_url'] == 'https://cdn.example/small'
+    assert video['url'] == data['web_url']
+    assert adapters.refresh_media({**video, 'attempts': 2}, author, settings) == 'https://cdn.example/small'
+    assert adapters.refresh_media({**video, 'attempts': 3}, author, settings) == 'https://cdn.example/main'
+    data['media']['video']['size_bytes'] = 60000000
+    assert adapters.refresh_media(video, author, settings) == 'https://cdn.example/main'
+    data['media']['streams'] = None
+    assert adapters.refresh_media(video, author, settings) == 'https://cdn.example/main'
+
+
+def test_generic_prefers_explicit_full_audio_and_can_retry_with_video(monkeypatch, adapters):
+    item = {**post(), 'audio_url': 'https://cdn.example/speech.m4a'}
+    mock_http(monkeypatch, adapters, lambda req: httpx.Response(200, json={'items': [item], 'next_cursor': None}))
+    assert adapters.fetch_posts(AUTHOR, COLLECTOR)[0]['media_url'] == item['audio_url']
+    assert adapters.refresh_media({**post(), 'attempts': 2}, AUTHOR, COLLECTOR) == item['media_url']
+
+
 def test_guest_dtk_response_cannot_establish_baseline(monkeypatch, adapters):
     mock_http(monkeypatch, adapters, lambda _: httpx.Response(200, json={
         'success': True, 'error': None, 'meta': {'guest_fallback': True},

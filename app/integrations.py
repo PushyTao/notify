@@ -290,6 +290,36 @@ def check_identity(settings, identity, source_id):
         raise IntegrationError('DTK 未返回作品列表')
 
 
+def _dtk_media_url(data, attempt=1):
+    """同一作品按字节数或码率选流。music 可能只有配乐，不能用来转写口播。"""
+    media = _object(data.get('media'))
+    main = _object(media.get('video'))
+    streams = media.get('streams')
+
+    def positive(value):
+        return value if type(value) is int and 0 < value < 2**63 else 0
+
+    duration = positive(data.get('duration_ms'))
+    candidates = []
+    for stream in [main, *(streams if isinstance(streams, list) else [])]:
+        if not isinstance(stream, dict) or stream.get('has_audio') is False:
+            continue
+        try:
+            url = str(_web_url(stream.get('url'), '媒体链接'))
+        except IntegrationError:
+            continue
+        # 列表与详情连续失败时给默认流一次机会，避免一直使用失效或无声的备选流。
+        if stream is main and attempt == 3:
+            return url
+        bitrate = positive(stream.get('bitrate'))
+        size = positive(stream.get('size_bytes')) or bitrate * duration // 8000
+        pixels = positive(stream.get('width')) * positive(stream.get('height'))
+        candidates.append(((size or float('inf'), bitrate or float('inf'), pixels or float('inf')), url))
+    if not candidates:
+        raise IntegrationError('DTK 未返回此视频的可用媒体')
+    return min(candidates, key=lambda item: item[0])[1]
+
+
 def _dtk_post(raw, author):
     if raw.get('kind') in ('image_album', 'live') or raw.get('is_deleted') is True or raw.get('is_private') is True:
         return None
@@ -307,11 +337,11 @@ def _dtk_post(raw, author):
         'video_id': raw.get('content_id'), 'published_at': published_at,
         'author_name': _text(author.get('name')) or _object(raw.get('author')).get('nickname'),
         'title': raw.get('title'), 'url': raw.get('web_url'),
-        'media_url': _object(_object(raw.get('media')).get('video')).get('url'),
+        'media_url': _dtk_media_url(raw),
     }
 
 
-def _normal_post(raw, author):
+def _normal_post(raw, author, *, prefer_audio=True):
     video_id = _text(raw.get('video_id'))
     author_name = _text(author.get('name')) or _text(raw.get('author_name'))
     published = raw.get('published_at')
@@ -319,9 +349,16 @@ def _normal_post(raw, author):
         raise IntegrationError('采集响应缺少有效的视频 ID、博主名称或标题')
     if type(published) is not int or not 0 < published < 253402185600:
         raise IntegrationError('采集响应缺少有效的原始发布时间（Unix 秒）')
+    media_url = raw.get('media_url')
+    if raw.get('audio_url') and (prefer_audio or not media_url):
+        try:
+            media_url = str(_web_url(raw['audio_url'], '完整音轨链接'))
+        except IntegrationError:
+            if not media_url:
+                raise
     return {'video_id': video_id, 'author_name': author_name, 'published_at': published,
             'title': _text(raw['title']) or '（无标题）', 'url': str(_web_url(raw.get('url'), '原视频链接')),
-            'media_url': str(_web_url(raw.get('media_url'), '媒体链接'))}
+            'media_url': str(_web_url(media_url, '媒体链接'))}
 
 
 def _provider(author, settings):
@@ -408,7 +445,7 @@ def _scan(author, settings, target=None):
             normalized = _dtk_post(raw, author) if provider == 'self_hosted' else raw
             if normalized is None:
                 continue
-            post = _normal_post(normalized, author)
+            post = _normal_post(normalized, author, prefer_audio=not target or target.get('attempts', 1) != 2)
             if target and post['video_id'] == target['video_id']:
                 return [post]
             dates.append(post['published_at'])
@@ -444,7 +481,7 @@ def refresh_media(video: dict, author: dict, settings: dict) -> str:
     if (data.get('content_id') != video_id or data.get('kind') != 'video'
             or data.get('is_deleted') is True or data.get('is_private') is True):
         raise IntegrationError('DTK 未返回此视频的可用媒体')
-    return str(_web_url(_object(_object(data.get('media')).get('video')).get('url'), '媒体链接'))
+    return _dtk_media_url(data, video.get('attempts', 1))
 
 
 def _global_ip(value):
