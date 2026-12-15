@@ -167,3 +167,27 @@ def test_local_failure_cannot_recursively_fall_back(client):
     attempts = client.get(API).json()['attempts']
     assert len(attempts) == 1 and not attempts[0]['fallback']
     assert attempts[0]['model_id'] == 'small' and 'raw-key' not in str(attempts)
+
+
+def test_attempt_diagnostics_keep_only_safe_counts_and_reasons(client,monkeypatch):
+    from app import integrations
+    login(client)
+    reasons = iter(['length','stop'])
+    def reply(*a, **kw):
+        return 200, {'choices':[{'message':{'content':'result','reasoning_content':'hidden-secret'},
+                                 'finish_reason':next(reasons)}],
+                     'usage':{'prompt_tokens':200,'completion_tokens':66,
+                              'completion_tokens_details':{'reasoning_tokens':11}}}
+    monkeypatch.setattr(integrations, '_json_request', reply)
+    assert process(client, integrations)['status']=='complete'
+    row, = client.get(API).json()['attempts']
+    assert [r['reason'] for r in row['requests']]==['length','stop']
+    assert row['requests'][0]==dict(reason='length',input=200,output=66,reasoning=11)
+    assert 'secret' not in str(row)
+    with client.app.state.store.connect() as db:
+        db.execute("UPDATE videos SET status='pending'")
+    monkeypatch.setattr(integrations, '_json_request', lambda *a,**kw: (200,{'choices':[{'finish_reason':'hidden-secret'}]}))
+    assert process(client, integrations)['status']=='retry'
+    row = client.get(API).json()['attempts'][0]
+    assert row['requests'][0]['reason']=='other' and row['requests'][0]['input'] is None
+    assert 'secret' not in str(row)

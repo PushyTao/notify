@@ -35,8 +35,26 @@
       const status = row.success ? "complete" : "failed";
       const role = row.fallback ? "备用" : "主用";
       const stage = row.stage === "asr" ? "转写" : "总结";
-      return item(`视频 #${row.video_id} · ${stage} · ${role} · ${row.model_name} (${row.model_id})`,
+      const entry = item(`视频 #${row.video_id} · ${stage} · ${role} · ${row.model_name} (${row.model_id})`,
         [displayTime(row.created_at)], { status, error: row.error }).entry;
+      if (row.requests?.length) {
+        const info = entry.querySelector(".item-data");
+        const reasons = {stop:"正常结束", length:"长度截断", content_filter:"内容过滤",
+          repetition_truncation:"重复截断", tool_calls:"工具调用", other:"其他"};
+        const lines = row.requests.map((r, index) => {
+          const reason = r.reason ? `${reasons[r.reason]} (${r.reason})` : "未提供停止原因";
+          const thinking = r.reasoning == null ? "" : `，其中思考 ${r.reasoning}`;
+          return `第 ${index+1} 次 · ${reason} · 输入 ${r.input ?? "—"} / 输出 ${r.output ?? "—"} Token${thinking}`;
+        });
+        if (lines.length === 1) info.append(element("p", lines[0], "muted"));
+        else {
+          const details = element("details");
+          details.append(element("summary", `查看 ${lines.length} 次响应的停止原因和 Token 用量`));
+          for (const line of lines) details.append(element("p", line, "muted"));
+          info.append(details);
+        }
+      }
+      return entry;
     });
     submit.disabled = false;
     saveWhisper.disabled = false;

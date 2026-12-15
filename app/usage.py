@@ -22,9 +22,10 @@ CREATE TABLE IF NOT EXISTS usage_day (
 
 @contextmanager
 def metering(store,stage):
-    token = scope.set((store,stage))
+    requests = []
+    token = scope.set((store,stage,requests))
     try:
-        yield
+        yield requests
     finally:
         scope.reset(token)
 
@@ -32,7 +33,7 @@ def metering(store,stage):
 def record(model,response,seconds=0,wav=None):
     if scope.get() is None:
         return
-    store,stage = scope.get()
+    store,stage,requests = scope.get()
     try:
         if wav is not None:
             with wave.open(str(wav),'rb') as audio:
@@ -41,7 +42,19 @@ def record(model,response,seconds=0,wav=None):
         data = data if isinstance(data,dict) else {}
         counts = [data.get('prompt_tokens',data.get('input_tokens')),
                   data.get('completion_tokens',data.get('output_tokens'))]
-        missing = not all(type(v) is int and 0<=v<=10**10 for v in counts)
+        def number(value):
+            return value if type(value) is int and 0 <= value <= 10**10 else None
+
+        missing = any(number(v) is None for v in counts)
+        choices = response.get('choices')
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        reason = first.get('finish_reason') if isinstance(first, dict) else None
+        if reason not in (None, 'stop', 'length', 'content_filter', 'repetition_truncation', 'tool_calls'):
+            reason = 'other'
+        detail = data.get('completion_tokens_details')
+        reasoning = number(detail.get('reasoning_tokens')) if isinstance(detail, dict) else None
+        if reason or data:
+            requests.append(dict(reason=reason, input=number(counts[0]), output=number(counts[1]), reasoning=reasoning))
         day = datetime.now(ZONE).date().isoformat()
         with store.connect() as db:
             db.execute("""INSERT INTO usage_day VALUES(?,?,?,1,?,?,?,?)

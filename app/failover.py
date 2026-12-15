@@ -2,6 +2,7 @@
 import time
 from typing import Literal
 from contextlib import nullcontext
+import json
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, StrictBool
@@ -31,6 +32,10 @@ def init_db(db):
             id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, model TEXT NOT NULL
         );
     """)
+    db.execute('BEGIN IMMEDIATE')
+    if 'requests' not in {r[1] for r in db.execute('PRAGMA table_info(model_attempts)')}:
+        db.execute("ALTER TABLE model_attempts ADD COLUMN requests TEXT NOT NULL DEFAULT '[]'")
+    db.commit()
 
 
 class Destination(StrictModel):
@@ -58,10 +63,13 @@ def install(app, store, settings, admin):
     @app.get('/api/admin/failover', dependencies=[Depends(admin)])
     def view():
         rows = store.all('SELECT model,enabled FROM summary_backups ORDER BY priority')
+        attempts = store.all('SELECT * FROM model_attempts ORDER BY id DESC LIMIT 50')
+        for attempt in attempts:
+            attempt['requests'] = json.loads(attempt['requests'])
         return {
             'summary': {'enabled': any(r['enabled'] for r in rows), 'model_ids': [r['model'] for r in rows]},
             'whisper': _whisper_policy(store),
-            'attempts': store.all('SELECT * FROM model_attempts ORDER BY id DESC LIMIT 50'),
+            'attempts': attempts,
         }
 
     @app.put('/api/admin/failover/summary', dependencies=[Depends(admin)])
@@ -96,20 +104,20 @@ def install(app, store, settings, admin):
 def _attempt(store, video, stage, name, model_id, fallback, call):
     with store.connect() as db:
         assert_owner(db, 'videos', video)
-    try:
-        from app.usage import metering
-        with metering(store,stage):
+    from app.usage import metering
+    with metering(store,stage) as requests:
+        try:
             result = call()
-        if not result or not result.strip():
-            raise ValueError('模型未返回总结' if stage == 'summary' else '没有可识别的语音')
-        error = None
-    except Exception as exc:
-        result, error = None, exc
+            if not result or not result.strip():
+                raise ValueError('模型未返回总结' if stage == 'summary' else '没有可识别的语音')
+            error = None
+        except Exception as exc:
+            result, error = None, exc
     with store.connect() as db:
-        db.execute("""INSERT INTO model_attempts(video_id,stage,model_name,model_id,fallback,success,error,created_at)
-                      VALUES(?,?,?,?,?,?,?,?)""",
+        db.execute("""INSERT INTO model_attempts(video_id,stage,model_name,model_id,fallback,success,error,created_at,requests)
+                      VALUES(?,?,?,?,?,?,?,?,?)""",
                    (video['id'], stage, name, model_id, fallback, error is None,
-                    safe_error(error) if error is not None else '', time.time()))
+                    safe_error(error) if error is not None else '', time.time(), json.dumps(requests)))
     return result, error
 
 
