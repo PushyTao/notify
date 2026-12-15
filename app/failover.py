@@ -1,6 +1,7 @@
 """模型故障切换。保留主配置，按管理员明确选择的顺序调用备用服务。"""
 import time
 from typing import Literal
+from contextlib import nullcontext
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, StrictBool
@@ -135,26 +136,24 @@ def summarize(store, settings, video, integrations, transcript, prompt):
     raise error
 
 
-def transcribe(store, settings, video, integrations, media_url):
+def transcribe(store, settings, video, integrations, media_url, *, alternate=None):
     cfg = settings.get('asr')
     backend = cfg.get('backend') or 'local'
     default = {'local': 'small', 'mimo': 'mimo-v2.5-asr', 'api': 'whisper-1'}
     model = cfg['model'].strip() or default.get(backend, '')
     policy = _whisper_policy(store)
-    if backend in ('api', 'mimo') and policy['enabled']:
-        # 在转写之前准备完整音频。下载或解码失败时不尝试其他模型。
-        with integrations.prepared_audio(media_url, cfg) as wav:
-            result, error = _attempt(store, video, 'asr', backend, model, False,
-                                     lambda: integrations.transcribe(media_url, cfg, audio_path=wav))
-            if error is not None and _whisper_policy(store) == policy:
-                language = cfg.get('language', '').strip()
-                local = {'backend': 'local', 'model': policy['model'], 'cache_dir': cfg['cache_dir'],
-                         'language': '' if language == 'auto' else language}
-                result, error = _attempt(store, video, 'asr', 'local', local['model'], True,
-                                         lambda: integrations.transcribe(media_url, local, audio_path=wav))
-    else:
+    # 先准备音频，换流和下载失败都不计作模型调用。
+    prepare = getattr(integrations, 'prepared_audio', None)
+    with (prepare(media_url, cfg, alternate=alternate) if prepare else nullcontext()) as wav:
+        audio = {'audio_path': wav} if wav is not None else {}
         result, error = _attempt(store, video, 'asr', backend, model, False,
-                                 lambda: integrations.transcribe(media_url, cfg))
+                                 lambda: integrations.transcribe(media_url, cfg, **audio))
+        if error is not None and backend in ('api', 'mimo') and policy['enabled'] and _whisper_policy(store) == policy:
+            language = cfg.get('language', '').strip()
+            local = {'backend': 'local', 'model': policy['model'], 'cache_dir': cfg['cache_dir'],
+                     'language': '' if language == 'auto' else language}
+            result, error = _attempt(store, video, 'asr', 'local', local['model'], True,
+                                     lambda: integrations.transcribe(media_url, local, **audio))
     if error is not None:
         raise error
     return result

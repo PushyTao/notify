@@ -57,3 +57,38 @@ def test_disabled_subscriber_not_claimed_and_final_crash_visible(tmp_path):
         db.execute("INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status,attempts,lease_until) VALUES('1',1,'a',1,'t','https://example.com','https://example.com','processing',5,1)")
     assert store.claim('videos','next',now=20) is None
     assert store.one('SELECT status FROM videos')['status'] == 'failed'
+
+
+def test_missing_track_retries_default_stream_in_same_task(tmp_path, monkeypatch):
+    import wave
+    from app import integrations as api
+    store = Store(tmp_path/'media.db')
+    settings = Settings(store, 's'*40)
+    with store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('作者','abc',1)")
+        db.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url)
+                      VALUES('723',1,'作者',1,'t','https://example.com','https://media.example/small')""")
+        db.execute("INSERT INTO models(name,base_url,model_id,api_key,enabled) VALUES('M','https://example.com','m','',1)")
+    streams = {'video': {'url':'https://media.example/main', 'size_bytes': 900},
+               'streams':[{'url':'https://media.example/small', 'size_bytes':100}]}
+    monkeypatch.setattr(api, '_dtk_fetch', lambda *a: ({'kind':'video','content_id':'723','media':streams}, None))
+    urls = []
+    def download(url, path, settings):
+        urls.append(url)
+        path.write_bytes(b'fixture')
+    def ffmpeg(args, **kwargs):
+        if len(urls)==2:
+            with wave.open(args[-1], 'wb') as fp:
+                fp.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                fp.writeframes(b'\x01\x00' * 160)
+        return api.subprocess.CompletedProcess(args, int(len(urls)==1))
+    monkeypatch.setattr(api, '_download_media', download)
+    monkeypatch.setattr(api.subprocess, 'run', ffmpeg)
+    from types import SimpleNamespace
+    whisper = SimpleNamespace(transcribe=lambda *a, **kw: ([SimpleNamespace(text='转写')], None))
+    monkeypatch.setattr(api, '_whisper', lambda *a: whisper)
+    monkeypatch.setattr(api, 'summarize', lambda *a: '完成')
+    assert Worker(store, settings, api).step('videos')
+    assert urls == ['https://media.example/small','https://media.example/main']
+    assert store.one('SELECT status,attempts FROM videos') == {'status':'complete', 'attempts':1}
+    assert store.one("SELECT count(*) n FROM model_attempts WHERE stage='asr'")['n'] == 1

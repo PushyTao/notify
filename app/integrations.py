@@ -290,7 +290,7 @@ def check_identity(settings, identity, source_id):
         raise IntegrationError('DTK 未返回作品列表')
 
 
-def _dtk_media_url(data, attempt=1):
+def _dtk_media_url(data, attempt=1, exclude=None):
     """同一作品按字节数或码率选流。music 可能只有配乐，不能用来转写口播。"""
     media = _object(data.get('media'))
     main = _object(media.get('video'))
@@ -309,13 +309,17 @@ def _dtk_media_url(data, attempt=1):
         except IntegrationError:
             continue
         # 列表与详情连续失败时给默认流一次机会，避免一直使用失效或无声的备选流。
-        if stream is main and attempt == 3:
+        if url == exclude:
+            continue
+        if stream is main and (attempt == 3 or exclude):
             return url
         bitrate = positive(stream.get('bitrate'))
         size = positive(stream.get('size_bytes')) or bitrate * duration // 8000
         pixels = positive(stream.get('width')) * positive(stream.get('height'))
         candidates.append(((size or float('inf'), bitrate or float('inf'), pixels or float('inf')), url))
     if not candidates:
+        if exclude:
+            return None
         raise IntegrationError('DTK 未返回此视频的可用媒体')
     return min(candidates, key=lambda item: item[0])[1]
 
@@ -445,7 +449,10 @@ def _scan(author, settings, target=None):
             normalized = _dtk_post(raw, author) if provider == 'self_hosted' else raw
             if normalized is None:
                 continue
-            post = _normal_post(normalized, author, prefer_audio=not target or target.get('attempts', 1) != 2)
+            prefer_audio = not target or target.get('attempts', 1) != 2
+            if target and target.get('_unusable_url'):
+                prefer_audio = normalized.get('audio_url') != target['_unusable_url']
+            post = _normal_post(normalized, author, prefer_audio=prefer_audio)
             if target and post['video_id'] == target['video_id']:
                 return [post]
             dates.append(post['published_at'])
@@ -466,7 +473,7 @@ def _scan(author, settings, target=None):
     raise IntegrationError('已达到采集页数上限，仍有未读取的作品；请提高采集页数上限')
 
 
-def refresh_media(video: dict, author: dict, settings: dict) -> str:
+def refresh_media(video: dict, author: dict, settings: dict) -> str | None:
     """Read a new signed URL for the same video before retrying ASR."""
     if _provider(author, settings) == 'generic':
         return _scan(author, settings, target=video)[0]['media_url']
@@ -481,7 +488,7 @@ def refresh_media(video: dict, author: dict, settings: dict) -> str:
     if (data.get('content_id') != video_id or data.get('kind') != 'video'
             or data.get('is_deleted') is True or data.get('is_private') is True):
         raise IntegrationError('DTK 未返回此视频的可用媒体')
-    return _dtk_media_url(data, video.get('attempts', 1))
+    return _dtk_media_url(data, video.get('attempts', 1), video.get('_unusable_url'))
 
 
 def _global_ip(value):
@@ -603,13 +610,13 @@ def _extract_audio(media, wav, settings=None):
             '-t', str(minutes * 60 + 1), '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(wav),
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90, check=False)
         if result.returncode:
-            raise IntegrationError('媒体没有音轨或无法读取音频')
+            raise IntegrationError('媒体没有音轨或无法读取音频', code='NO_AUDIO')
         with wave.open(str(wav), 'rb') as stream:
             frames = stream.getnframes()
             if frames > minutes * 60 * 16000:
                 raise IntegrationError(f'音频时长超过 {minutes} 分钟，可在设置 → 语音转写中调整')
             if not frames:
-                raise IntegrationError('媒体没有可用音轨')
+                raise IntegrationError('媒体没有可用音轨', code='NO_AUDIO')
     except FileNotFoundError:
         raise IntegrationError('未找到 ffmpeg 或生成的音频文件') from None
     except (subprocess.TimeoutExpired, OSError, wave.Error, EOFError):
@@ -655,11 +662,22 @@ def _mimo_transcribe(wav, endpoint, headers, model, language):
 
 
 @contextmanager
-def prepared_audio(media_url, settings):
+def prepared_audio(media_url, settings, *, alternate=None):
     with TemporaryDirectory(prefix='notify-media-') as temp:
         media, wav = Path(temp) / 'media', Path(temp) / 'audio.wav'
         _download_media(media_url, media, settings)
-        _extract_audio(media, wav, settings)
+        try:
+            _extract_audio(media, wav, settings)
+        except IntegrationError as exc:
+            if exc.code != 'NO_AUDIO' or alternate is None:
+                raise
+            media.unlink(missing_ok=True)
+            wav.unlink(missing_ok=True)
+            fallback = alternate()
+            if not fallback or fallback == media_url:
+                raise
+            _download_media(fallback, media, settings)
+            _extract_audio(media, wav, settings)
         media.unlink(missing_ok=True)
         yield wav
 

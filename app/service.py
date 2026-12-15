@@ -48,14 +48,19 @@ class Service:
         transcript = video['transcript']
         if not transcript:
             media_url = video['media_url']
-            if video['attempts'] > 1 or not media_url:
+            def refresh(unusable=None):
                 author = self.store.one('SELECT * FROM authors WHERE id=?', (video['author_id'],))
-                media_url = integrations.refresh_media(video, author, {**self.settings.get('collector'), '_store': self.store})
+                source = {**video, '_unusable_url': unusable} if unusable else video
+                return integrations.refresh_media(source, author, {**self.settings.get('collector'), '_store': self.store})
+
+            if video['attempts'] > 1 or not media_url:
+                media_url = refresh()
                 with self.store.connect() as db:
                     db.execute('BEGIN IMMEDIATE')
                     assert_owner(db, 'videos', video)
                     db.execute('UPDATE videos SET media_url=? WHERE id=?', (media_url, video['id']))
-            transcript = failover.transcribe(self.store, self.settings, video, integrations, media_url)
+            transcript = failover.transcribe(self.store, self.settings, video, integrations, media_url,
+                                            alternate=lambda: refresh(media_url))
             with self.store.connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 assert_owner(db, 'videos', video)
