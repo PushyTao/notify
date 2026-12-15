@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS authors (
  last_polled REAL, next_run REAL NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
  error TEXT NOT NULL DEFAULT '', lease_owner TEXT, lease_until REAL NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS removed_authors (
+ author_id INTEGER PRIMARY KEY REFERENCES authors(id) ON DELETE CASCADE
+);
+CREATE VIEW IF NOT EXISTS tracked_authors AS
+ SELECT * FROM authors WHERE id NOT IN (SELECT author_id FROM removed_authors);
 CREATE TABLE IF NOT EXISTS videos (
  id INTEGER PRIMARY KEY, video_id TEXT NOT NULL UNIQUE, author_id INTEGER NOT NULL REFERENCES authors(id),
  author_name TEXT NOT NULL, published_at REAL NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, media_url TEXT NOT NULL,

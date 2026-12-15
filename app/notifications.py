@@ -203,6 +203,37 @@ def enqueue(db, subscriber, record):
                    (delivery['id'], (leader or delivery)['id'], due, subscriber['email']))
 
 
+def cancel_author_mail(db, author_id):
+    """在移除博主的事务中取消待发邮件，保留同批其他博主的投递时间和重试次数。"""
+    batches = db.execute("""
+        SELECT DISTINCT m.leader, task.status, task.next_run, task.attempts, task.lease_until
+        FROM videos v JOIN deliveries d ON d.video_id=v.id
+        LEFT JOIN daily_mail m ON m.delivery_id=d.id
+        JOIN deliveries task ON task.id=coalesce(m.leader,d.id)
+        WHERE v.author_id=? AND d.status IN ('pending','retry','processing','grouped')
+    """, (author_id,)).fetchall()
+    for batch in batches:
+        if batch['status']=='processing' and batch['lease_until']>now():
+            raise HTTPException(409, '该博主的邮件正在发送，请稍后再移除')
+    db.execute("""UPDATE deliveries SET status='cancelled',error='已移除博主',lease_owner=NULL,lease_until=0
+                  WHERE video_id IN (SELECT id FROM videos WHERE author_id=?)
+                  AND status IN ('pending','retry','processing','grouped')""", (author_id,))
+    db.execute("""DELETE FROM daily_mail WHERE delivery_id IN (
+                  SELECT d.id FROM deliveries d JOIN videos v ON v.id=d.video_id WHERE v.author_id=?)""",
+               (author_id,))
+    for batch in batches:
+        leader = batch['leader']
+        if leader is None:
+            continue
+        # 首条投递承担整批调度。移除首条时由剩余记录接替。
+        next_id = db.execute('SELECT min(delivery_id) FROM daily_mail WHERE leader=?',(leader,)).fetchone()[0]
+        if next_id is not None and next_id != leader:
+            db.execute('UPDATE daily_mail SET leader=? WHERE leader=?',(next_id,leader))
+            db.execute("""UPDATE deliveries SET status=?,next_run=?,attempts=? WHERE id=?""",
+                       ('retry' if batch['status']=='retry' else 'pending',
+                        batch['next_run'],batch['attempts'],next_id))
+
+
 def deliver_daily(store, settings, delivery, sender):
     # 仅首条记录由 Worker 领取租约。自动重试时保留同一批次，重新核对每条订阅。
     batch = store.one('SELECT * FROM daily_mail WHERE delivery_id=?', (delivery['id'],))

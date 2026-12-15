@@ -126,6 +126,8 @@ def install(app, store, settings, admin):
             sub = db.execute('SELECT * FROM subscribers WHERE id=?', (body.subscriber_id,)).fetchone()
             if not video or not sub:
                 raise HTTPException(404, '视频或订阅者不存在')
+            if db.execute('SELECT 1 FROM removed_authors WHERE author_id=?', (video['author_id'],)).fetchone():
+                raise HTTPException(409, '博主已移除，请重新添加后再补发')
             if video['status'] != 'complete':
                 raise HTTPException(409, '视频尚未处理完成')
             scope = json.loads(sub['author_ids'])

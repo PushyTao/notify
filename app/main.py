@@ -206,10 +206,12 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         for sub in subscribers:
             sub['author_ids'] = json.loads(sub['author_ids'])
         heartbeat = store.one("SELECT value FROM runtime WHERE key='worker_heartbeat'")
-        counts = {table:store.one(f'SELECT COUNT(*) n FROM {table}')['n'] for table in ('authors','videos','subscribers')}
+        authors = store.all('SELECT * FROM tracked_authors ORDER BY id')
+        counts = {'authors':len(authors), 'subscribers':len(subscribers),
+                  'videos':store.one('SELECT COUNT(*) n FROM videos')['n']}
         counts['pending'] = store.one("SELECT COUNT(*) n FROM videos WHERE status IN ('pending','retry','processing')")['n']
         counts['failed'] = store.one("SELECT COUNT(*) n FROM videos WHERE status='failed'")['n']
-        return {'csrf':found['csrf'],'authors':store.all('SELECT * FROM authors ORDER BY id'),
+        return {'csrf':found['csrf'],'authors':authors,
                 'subscribers':subscribers,'models':models,'settings':settings.public(),'default_prompt':DEFAULT_PROMPT,
                 'videos':store.all('SELECT id,video_id,author_name,published_at,title,status,attempts,error FROM videos ORDER BY published_at DESC,id DESC LIMIT 200'),
                 'deliveries':store.all('SELECT id,video_id,email,status,attempts,error FROM deliveries ORDER BY id DESC LIMIT 200'),
@@ -218,56 +220,81 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
     @app.post('/api/admin/authors', dependencies=[Depends(admin)])
     def add_author(body: Author):
         with store.connect() as db:
-            row = db.execute('INSERT INTO authors(name,source_id,provider,enabled,interval_seconds,backfill,created_at) VALUES(?,?,?,?,?,?,?) RETURNING id',
-                             (*body.model_dump().values(), time.time())).fetchone()
+            row = db.execute("""INSERT INTO authors(name,source_id,provider,enabled,interval_seconds,backfill,created_at)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET
+                name=excluded.name, provider=excluded.provider, enabled=excluded.enabled,
+                interval_seconds=excluded.interval_seconds, backfill=excluded.backfill, created_at=excluded.created_at,
+                initialized=0,baseline_at=0,last_polled=NULL,next_run=0,attempts=0,error=''
+                WHERE authors.id IN (SELECT author_id FROM removed_authors) RETURNING id""",
+                (*body.model_dump().values(), time.time())).fetchone()
+            if not row:
+                raise HTTPException(409, '该博主已在监测列表中，请直接编辑')
+            db.execute('DELETE FROM removed_authors WHERE author_id=?', (row['id'],))
         return {'ok':True,'id':row['id']}
+
+    def tracked_author(db, id):
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute('SELECT * FROM tracked_authors WHERE id=?', (id,)).fetchone()
+        if not row:
+            raise HTTPException(404, '博主不存在或已移除')
+        return row
 
     @app.put('/api/admin/authors/{id}', dependencies=[Depends(admin)])
     def update_author(id: int, body: Author):
-        old = require_row('authors', id)
-        if old['source_id'] != body.source_id and store.one('SELECT id FROM videos WHERE author_id=? LIMIT 1', (id,)):
-            raise HTTPException(409, '已有记录的博主不能更换账号，请新增博主')
         with store.connect() as db:
+            old = tracked_author(db,id)
+            if old['source_id'] != body.source_id and db.execute('SELECT 1 FROM videos WHERE author_id=? LIMIT 1', (id,)).fetchone():
+                raise HTTPException(409, '已有记录的博主不能更换账号，请新增博主')
             db.execute('UPDATE authors SET name=?,source_id=?,provider=?,enabled=?,interval_seconds=?,backfill=?,initialized=CASE WHEN source_id!=? THEN 0 ELSE initialized END WHERE id=?', (*body.model_dump().values(),body.source_id,id))
         return {'ok':True}
 
     @app.delete('/api/admin/authors/{id}', dependencies=[Depends(admin)])
     def delete_author(id: int):
-        require_row('authors', id)
         with store.connect() as db:
+            tracked_author(db,id)
             # Explicit subscriptions must not silently become "all authors" after deletion.
             for sub in db.execute('SELECT author_ids FROM subscribers'):
                 if id in json.loads(sub['author_ids']):
-                    raise HTTPException(409, '请先修改该博主的订阅关系，或将博主停用')
-            db.execute('DELETE FROM authors WHERE id=?', (id,))
-        return {'ok':True}
+                    raise HTTPException(409, '仍有收件人指定订阅该博主，请先在「订阅者」调整范围，或编辑博主并关闭「启用监测」')
+            db.execute("""UPDATE replay_jobs SET status='cancelled',error='已移除博主',lease_owner=NULL,lease_until=0
+                          WHERE author_id=? AND status IN ('pending','processing')""",(id,))
+            if not db.execute('SELECT 1 FROM videos WHERE author_id=? LIMIT 1',(id,)).fetchone():
+                db.execute('DELETE FROM authors WHERE id=?', (id,))
+            else:
+                notifications.cancel_author_mail(db,id)
+                db.execute("""UPDATE videos SET status='cancelled',error='已移除博主',lease_owner=NULL,lease_until=0
+                              WHERE author_id=? AND status IN ('pending','retry','processing')""",(id,))
+                db.execute('UPDATE authors SET enabled=0,lease_owner=NULL,lease_until=0 WHERE id=?',(id,))
+                db.execute('INSERT INTO removed_authors(author_id) VALUES(?)',(id,))
+        return {'ok':True,'message':'已移除博主，保留历史记录。'}
 
     @app.post('/api/admin/authors/{id}/poll', dependencies=[Depends(admin)])
     def poll_now(id: int):
-        row = require_row('authors', id)
-        if not row['enabled']:
-            raise HTTPException(409, '请先启用博主')
         with store.connect() as db:
+            row = tracked_author(db,id)
+            if not row['enabled']:
+                raise HTTPException(409, '请先启用博主')
             db.execute('UPDATE authors SET next_run=0 WHERE id=?', (id,))
         return {'ok':True,'message':'已加入检查队列'}
 
-    def validate_subscriptions(body):
-        valid = {row['id'] for row in store.all('SELECT id FROM authors')}
+    def validate_subscriptions(db,body):
+        db.execute('BEGIN IMMEDIATE')
+        valid = {row['id'] for row in db.execute('SELECT id FROM tracked_authors')}
         if not set(body.author_ids) <= valid:
             raise HTTPException(422, '选择了不存在的博主')
 
     @app.post('/api/admin/subscribers', dependencies=[Depends(admin)])
     def add_subscriber(body: Subscriber):
-        validate_subscriptions(body)
         with store.connect() as db:
+            validate_subscriptions(db,body)
             row = db.execute('INSERT INTO subscribers(email,enabled,author_ids) VALUES(?,?,?) RETURNING id', (body.email,body.enabled,json.dumps(sorted(set(body.author_ids))))).fetchone()
         return {'ok':True,'id':row['id']}
 
     @app.put('/api/admin/subscribers/{id}', dependencies=[Depends(admin)])
     def update_subscriber(id: int, body: Subscriber):
         require_row('subscribers', id)
-        validate_subscriptions(body)
         with store.connect() as db:
+            validate_subscriptions(db,body)
             db.execute('UPDATE subscribers SET email=?,enabled=?,author_ids=? WHERE id=?', (body.email,body.enabled,json.dumps(sorted(set(body.author_ids))),id))
             db.execute("UPDATE deliveries SET email=? WHERE subscriber_id=? AND status IN ('pending','retry','failed')", (body.email,id))
         return {'ok':True}
@@ -366,10 +393,17 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         return {'ok':True,'message':'密码已修改，请重新登录'}
 
     def retry(table, id):
-        row = require_row(table, id)
-        if row['status'] not in ('failed','retry'):
-            raise HTTPException(409, '仅可重试失败的任务')
         with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute(f'SELECT * FROM {table} WHERE id=?', (id,)).fetchone()
+            if not row:
+                raise HTTPException(404, '任务不存在')
+            if row['status'] not in ('failed','retry'):
+                raise HTTPException(409, '仅可重试失败的任务')
+            video_id = id if table == 'videos' else row['video_id']
+            if db.execute("""SELECT 1 FROM videos v JOIN removed_authors r ON v.author_id=r.author_id
+                             WHERE v.id=?""", (video_id,)).fetchone():
+                raise HTTPException(409, '博主已移除，请重新添加后再重试')
             db.execute(f"UPDATE {table} SET status='pending',attempts=0,error='',next_run=0,lease_owner=NULL,lease_until=0 WHERE id=? AND status IN ('failed','retry')", (id,))
         return {'ok':True,'message':'已加入重试队列'}
 

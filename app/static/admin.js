@@ -204,13 +204,17 @@ async function reloadAfterChange(message, afterRefresh) {
 
 function editorActions(resource, value, title, label, form) {
   const path = `/api/admin/${resource}/${value.id}`;
+  const isAuthor = resource === "authors";
+  const question = isAuthor
+    ? `确定移除博主「${title}」？\n将停止监测，取消未完成的视频处理、补抓和待发邮件。已完成的视频和已发送记录会保留。`
+    : `确定删除${label}「${title}」？`;
   return [
     addButton("编辑", () => editForm(form, value, `编辑${label}`)),
-    addButton("删除", async () => {
-      if (!window.confirm(`确定删除${label}「${title}」？`)) return;
-      await mutate(path, { method: "DELETE" });
+    addButton(isAuthor ? "移除" : "删除", async () => {
+      if (!window.confirm(question)) return;
+      const result = await mutate(path, { method: "DELETE" });
       if (form.dataset.id === String(value.id)) resetEditor(form, `添加${label}`);
-      await reloadAfterChange(`已删除${label}。`);
+      await reloadAfterChange(result.message || `已删除${label}。`);
     }, "danger"),
   ];
 }

@@ -15,6 +15,88 @@ def login(client):
     return {'X-CSRF-Token': response.json()['csrf']}
 
 
+def test_remove_tracked_author_keeps_history_and_allows_adding_again(client):
+    h = login(client)
+    url = '/api/admin/authors'
+    author = {'name': '甲', 'source_id': 'abc'}
+    assert client.post(url, headers=h, json=author).is_success
+    db = client.app.state.store
+    with db.connect() as conn:
+        conn.execute("INSERT INTO subscribers(email) VALUES('one@example.com')")
+        conn.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,transcript,summary,status)
+                        VALUES('one',1,'甲',100,'标题','https://example.com/1','','正文','摘要','complete'),
+                              ('two',1,'甲',101,'待处理','https://example.com/2','','','','pending')""")
+        conn.execute("INSERT INTO deliveries(video_id,subscriber_id,email,status) VALUES(1,1,'one@example.com','sent')")
+    assert client.delete(url+'/1', headers=h).is_success
+    state = client.get('/api/admin/state').json()
+    assert state['authors'] == [] and state['status']['counts']['authors'] == 0
+    assert '正文' in client.get('/records/1').text
+    assert state['deliveries'][0]['status'] == 'sent'
+    assert db.claim('authors','test') is None and db.claim('videos','test') is None
+    assert client.put(url+'/1', headers=h, json=author).status_code == 404
+    assert client.post(url+'/1/poll', headers=h).status_code == 404
+    assert client.post('/api/admin/subscribers',headers=h,json={'email':'other@example.com','author_ids':[1]}).status_code == 422
+    assert client.post(url, headers=h, json=author).json()['id'] == 1
+    assert db.claim('authors','test')['source_id'] == 'abc'
+    assert db.claim('videos','test') is None
+    assert client.post(url, headers=h, json=author).status_code == 409
+    assert db.all('PRAGMA foreign_key_check') == []
+
+
+def test_removing_author_stops_pending_mail_and_blocks_retries(client):
+    h = login(client)
+    db = client.app.state.store
+    with db.connect() as conn:
+        conn.execute("INSERT INTO authors(name,source_id,created_at) VALUES('甲','a',1)")
+        conn.execute("INSERT INTO subscribers(email) VALUES('one@example.com')")
+        conn.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status)
+                        VALUES('one',1,'甲',100,'标题','https://example.com/1','','complete'),
+                              ('two',1,'甲',101,'失败','https://example.com/2','','failed')""")
+        conn.execute("INSERT INTO deliveries(video_id,subscriber_id,email) VALUES(1,1,'one@example.com')")
+    assert client.delete('/api/admin/authors/1', headers=h).is_success
+    assert db.claim('deliveries','test') is None
+    assert client.post('/api/admin/videos/2/retry', headers=h).status_code == 409
+    assert db.one('SELECT status FROM videos WHERE id=2')['status'] == 'failed'
+    body = {'video_id':1,'subscriber_id':1,'email':'one@example.com','confirm':True}
+    assert client.post('/api/admin/replays/resend',headers=h,json=body).status_code == 409
+
+
+def test_delete_unreferenced_author_and_protect_explicit_scope(client):
+    h = login(client)
+    for source in ['a','b']:
+        client.post('/api/admin/authors', headers=h, json={'name':source,'source_id':source})
+    client.post('/api/admin/subscribers',headers=h,json={'email':'one@example.com','author_ids':[1]})
+    assert client.delete('/api/admin/authors/2',headers=h).is_success
+    assert client.delete('/api/admin/authors/1',headers=h).status_code == 409
+    state = client.get('/api/admin/state').json()
+    assert state['subscribers'][0]['author_ids'] == [1]
+    assert [a['id'] for a in state['authors']] == [1]
+
+
+@pytest.mark.parametrize('removed',[1,2])
+def test_remove_author_does_not_cancel_other_authors_daily_mail(client,removed):
+    from app.service import Service
+    h = login(client)
+    store = client.app.state.store
+    with store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('甲','a',1),('乙','b',1)")
+        db.execute("INSERT INTO subscribers(email) VALUES('one@example.com')")
+        db.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status)
+                      VALUES('1',1,'甲',101,'标题','https://example.com/1','','complete'),
+                            ('2',2,'乙',102,'标题','https://example.com/2','','complete')""")
+        db.execute("""INSERT INTO deliveries(video_id,subscriber_id,email,status,next_run)
+                      VALUES(1,1,'one@example.com','pending',120),(2,1,'one@example.com','grouped',120)""")
+        db.execute("""INSERT INTO daily_mail VALUES(1,1,120,'one@example.com'),(2,1,120,'one@example.com')""")
+    assert client.delete(f'/api/admin/authors/{removed}',headers=h).is_success
+    assert store.claim('deliveries','test',now=119) is None
+    mail = store.claim('deliveries','test',now=120)
+    sent = []
+    Service(store,client.app.state.settings).deliver(mail,lambda _,body,cfg:sent.append(body))
+    assert [v['author_id'] for v in sent[0]['entries']] == [3-removed]
+    assert store.one('SELECT status FROM deliveries WHERE video_id=?',(removed,))['status']=='cancelled'
+    assert not store.all('SELECT * FROM daily_mail')
+
+
 def test_auth_csrf_and_secret_redaction(client):
     assert client.get('/api/admin/state').status_code == 401
     headers = login(client)
