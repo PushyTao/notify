@@ -405,6 +405,9 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
                              WHERE v.id=?""", (video_id,)).fetchone():
                 raise HTTPException(409, '博主已移除，请重新添加后再重试')
             db.execute(f"UPDATE {table} SET status='pending',attempts=0,error='',next_run=0,lease_owner=NULL,lease_until=0 WHERE id=? AND status IN ('failed','retry')", (id,))
+            if table == 'videos' and not row['transcript']:
+                # 旧签名可能已过期，下一次处理时重新选流。
+                db.execute("UPDATE videos SET media_url='' WHERE id=?", (id,))
         return {'ok':True,'message':'已加入重试队列'}
 
     @app.post('/api/admin/videos/{id}/retry', dependencies=[Depends(admin)])

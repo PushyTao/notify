@@ -48,7 +48,7 @@ class Service:
         transcript = video['transcript']
         if not transcript:
             media_url = video['media_url']
-            if video['attempts'] > 1:
+            if video['attempts'] > 1 or not media_url:
                 author = self.store.one('SELECT * FROM authors WHERE id=?', (video['author_id'],))
                 media_url = integrations.refresh_media(video, author, {**self.settings.get('collector'), '_store': self.store})
                 with self.store.connect() as db:

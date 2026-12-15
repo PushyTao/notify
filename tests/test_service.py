@@ -148,12 +148,15 @@ def test_poll_refreshes_existing_backfill_media_only_for_unleased_unfinished_vid
 
 
 @pytest.mark.parametrize('cached_transcript', ['', '保存的转写'])
-def test_video_retry_refreshes_before_transcribing_and_reuses_cached_text(setup, cached_transcript):
+@pytest.mark.parametrize('manual', [False, True])
+def test_video_retry_refreshes_before_transcribing_and_reuses_cached_text(setup, cached_transcript, manual):
     store, settings, service = setup
     a = author(store, 1)
     service.poll_author(a, lambda a, s: [post(1, 90)], now=200)
     with store.connect() as db:
         db.execute("UPDATE videos SET transcript=?,attempts=1,status='retry'", (cached_transcript,))
+        if manual:
+            db.execute("UPDATE videos SET media_url='',attempts=0,status='pending'")
         db.execute("INSERT INTO models(name,base_url,model_id,api_key,enabled) VALUES('M','https://ai.example','m','',1)")
     video = store.claim('videos', 'w', now=300)
     calls = []

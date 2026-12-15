@@ -15,6 +15,18 @@ def login(client):
     return {'X-CSRF-Token': response.json()['csrf']}
 
 
+def test_manual_retry_refreshes_old_signed_url_before_first_download(client):
+    headers = login(client)
+    store = client.app.state.store
+    with store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('甲','a',1)")
+        db.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status,attempts)
+                      VALUES('1',1,'甲',100,'视频','https://example.com/1','https://cdn.example/old','failed',5)""")
+    assert client.post('/api/admin/videos/1/retry', headers=headers).is_success
+    task = store.claim('videos', 'worker')
+    assert task['attempts'] == 1 and not task['media_url']
+
+
 def test_remove_tracked_author_keeps_history_and_allows_adding_again(client):
     h = login(client)
     url = '/api/admin/authors'
