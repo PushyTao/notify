@@ -151,7 +151,7 @@ def step(store, settings, integrations):
     with store.connect() as db:
         now = time.time()
         job = db.execute("""
-            UPDATE replay_jobs SET status='processing',lease_owner=?,lease_until=?,attempts=attempts+1 WHERE id=(
+            UPDATE replay_jobs SET status='processing',error='',lease_owner=?,lease_until=?,attempts=attempts+1 WHERE id=(
                 SELECT id FROM replay_jobs WHERE status IN ('pending','processing') AND lease_until<=?
                 ORDER BY id LIMIT 1
             ) RETURNING *

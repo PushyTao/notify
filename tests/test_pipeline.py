@@ -125,3 +125,17 @@ def test_worker_distinguishes_media_and_model_failures(tmp_path, monkeypatch):
     assert not problems(store, time.time())
     assert store.one('SELECT count(*) n FROM model_attempts')['n']==2
     assert store.one("SELECT count(*) n FROM activity WHERE kind='asr_ok'")['n']==1
+
+
+def test_claim_hides_previous_failure_during_new_attempt(tmp_path):
+    store = Store(tmp_path/'retry.db')
+    with store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('作者','abc',1)")
+        db.execute("INSERT INTO subscribers(email) VALUES('test@example.com')")
+        db.execute("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status,error)
+                      VALUES('723',1,'作者',1,'t','https://example.com','', 'retry','过去的错误')""")
+        db.execute("""INSERT INTO deliveries(video_id,subscriber_id,email,status,error)
+                      VALUES(1,1,'test@example.com','retry','旧邮件错误')""")
+    for table in ('videos','deliveries'):
+        assert store.claim(table,'worker')['error']==''
+        assert store.one(f'SELECT status,error FROM {table}')==dict(status='processing',error='')

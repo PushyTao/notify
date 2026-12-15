@@ -183,7 +183,7 @@ class Store:
             condition += ' AND EXISTS (SELECT 1 FROM authors WHERE authors.id=videos.author_id AND enabled=1)'
         if table == 'deliveries':
             condition += ' AND EXISTS (SELECT 1 FROM subscribers WHERE subscribers.id=deliveries.subscriber_id AND enabled=1)'
-        status = '' if table == 'authors' else ",status='processing'"
+        status = '' if table == 'authors' else ",status='processing',error=''"
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             # A crash during the final attempt must become visibly failed, not hang forever.
