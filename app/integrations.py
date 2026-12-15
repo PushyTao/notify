@@ -737,17 +737,23 @@ def transcribe(media_url: str, settings: dict, *, audio_path=None) -> str:
     return transcript
 
 
+MIMO_CHAT_MODELS = {'mimo-v2.6-flash', 'mimo-v2.6-pro', 'mimo-v2.6-pro-ultraspeed'}
+
+
 def _completion(model, instruction, message, output_limit=1000):
     url = _endpoint(model.get('base_url'), '/chat/completions', '总结模型地址')
     model_id = _text(model.get('model_id'))
     if not model_id:
         raise IntegrationError('请配置总结模型 ID')
     headers = _credential(model.get('api_key'))
-    _, payload = _json_request('POST', url, '总结模型', headers=headers,
-                               timeout=_seconds(model.get('timeout_seconds', model.get('timeout'))), json={
-        'model': model_id, 'max_tokens': output_limit,
+    mimo = model_id.lower() in MIMO_CHAT_MODELS
+    budget = 'max_completion_tokens' if mimo else 'max_tokens'
+    body = {
+        'model': model_id, budget: output_limit,
         'messages': [{'role': 'system', 'content': instruction}, {'role': 'user', 'content': message}],
-    })
+    }
+    _, payload = _json_request('POST', url, '总结模型', headers=headers,
+                               timeout=_seconds(model.get('timeout_seconds', model.get('timeout'))), json=body)
     record_usage(model_id,payload)
     choices = payload.get('choices')
     choice = _object(choices[0]) if isinstance(choices, list) and choices else {}
