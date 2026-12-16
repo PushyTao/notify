@@ -237,14 +237,32 @@
 </section>
 
 <section class="admin-content" role="tabpanel" id="tasks" aria-labelledby="tab-tasks" tabindex="0" hidden>
-  {% include '_replay.html' %}
-  <section class="panel">
-    <h2>视频处理</h2>
-    <div id="video-list" class="item-list"></div>
+  <div class="task-kinds" role="group" aria-label="任务类型">
+    <button type="button" data-kind="videos" aria-pressed="true">视频处理</button>
+    <button type="button" data-kind="deliveries" aria-pressed="false">邮件投递</button>
+    <button type="button" data-kind="tools" aria-pressed="false">补抓、补发与导出</button>
+  </div>
+  <section class="panel" id="task-panel">
+    <div class="task-filters" role="group" aria-label="任务状态">
+      {% for key, label in [('all','全部'), ('failed','失败'), ('retry','等待重试'), ('processing','处理中'), ('pending','待处理'), ('complete','已完成'), ('sent','已发送'), ('grouped','等待合并投递'), ('cancelled','已取消')] %}
+      <button type="button" data-filter="{{ key }}" aria-pressed="false" hidden>{{ label }}<span></span></button>
+      {% endfor %}
+    </div>
+    <div class="task-toolbar">
+      <p class="hint" id="task-info" role="status"></p>
+      <div class="task-pages" hidden>
+        <button type="button" class="button compact" data-step="-1">上一页</button>
+        <button type="button" class="button compact" data-step="1">下一页</button>
+      </div>
+    </div>
+    <div id="task-list" class="item-list"></div>
+    <div class="task-pages" hidden>
+      <button type="button" class="button compact" data-step="-1">上一页</button>
+      <button type="button" class="button compact" data-step="1">下一页</button>
+    </div>
   </section>
-  <section class="panel">
-    <h2>邮件投递</h2>
-    <div id="delivery-list" class="item-list"></div>
-  </section>
+  <div id="task-tools" class="admin-content" hidden>
+    {% include '_replay.html' %}
+  </div>
 </section>
 {% endblock %}

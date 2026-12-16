@@ -265,34 +265,114 @@ function renderModels() {
   });
 }
 
-function renderTasks() {
-  function retryButton(resource, task, actions) {
-    if (!["failed", "retry"].includes(task.status)) return;
+const taskPanel = byId("task-panel");
+const taskViews = {
+  videos: { status: "all", page: 1 },
+  deliveries: { status: "all", page: 1 },
+};
+let taskKind = "videos";
+let taskGeneration = 0;
+
+function taskItem(task, kind) {
+  const video = kind === "videos";
+  const title = video ? task.title || `视频 #${task.id}` : task.email;
+  const source = video ? `${task.author_name} · ${displayTime(task.published_at)}` : `视频 #${task.video_id}`;
+  const { entry, actions } = item(title, [
+    `#${task.id} · ${source} · 已尝试 ${task.attempts} 次`,
+  ], task);
+  if (["failed", "retry"].includes(task.status)) {
     actions.append(addButton("重试", async () => {
-      const result = await mutate(`/api/admin/${resource}/${task.id}/retry`);
+      const result = await mutate(`/api/admin/${kind}/${task.id}/retry`);
       await reloadAfterChange(result.message || "已加入重试队列。");
     }));
   }
-  renderList("video-list", state.videos, "暂无视频处理任务。", (video) => {
-    const { entry, actions } = item(video.title || `视频 #${video.id}`, [
-      `${video.author_name} · ${displayTime(video.published_at)} · 已尝试 ${video.attempts} 次`,
-    ], video);
-    retryButton("videos", video, actions);
-    return entry;
+  return entry;
+}
+
+async function loadTasks(scroll = false) {
+  const ticket = ++taskGeneration;
+  const kind = taskKind;
+  const view = taskViews[kind];
+  for (const button of document.querySelectorAll(".task-kinds button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
+  }
+  byId("task-tools").hidden = Boolean(view);
+  taskPanel.hidden = !view;
+  if (!view) return;
+
+  const info = byId("task-info");
+  info.textContent = "正在加载任务…";
+  const focused = taskPanel.contains(document.activeElement) ? document.activeElement : null;
+  taskPanel.setAttribute("aria-busy", "true");
+  taskPanel.inert = true;
+  try {
+    const data = await request(`/api/admin/tasks/${kind}?${new URLSearchParams(view)}`);
+    if (ticket !== taskGeneration) return;
+    view.page = data.page;
+    for (const button of taskPanel.querySelectorAll("[data-filter]")) {
+      const key = button.dataset.filter;
+      button.hidden = !Object.hasOwn(data.counts, key);
+      button.setAttribute("aria-pressed", String(key === view.status));
+      button.querySelector("span").textContent = data.counts[key] ?? 0;
+    }
+    for (const pager of taskPanel.querySelectorAll(".task-pages")) {
+      pager.hidden = data.pages <= 1;
+      pager.firstElementChild.disabled = data.page === 1;
+      pager.lastElementChild.disabled = data.page === data.pages;
+    }
+    const total = data.counts[view.status];
+    info.textContent = `共 ${total} 条 · 第 ${data.page} / ${data.pages} 页`;
+    const label = view.status === "all" ? "" : statuses[view.status];
+    renderList("task-list", data.items, label ? `没有「${label}」任务。` : "暂无任务。", task => taskItem(task, kind));
+    if (scroll) taskPanel.scrollIntoView({ block: "start" });
+  } catch (error) {
+    if (ticket !== taskGeneration) return;
+    info.textContent = `加载失败，请刷新状态。 ${error.message}`;
+    byId("task-list").replaceChildren();
+    for (const control of taskPanel.querySelectorAll("[data-filter], .task-pages")) control.hidden = true;
+  } finally {
+    if (ticket === taskGeneration) {
+      taskPanel.removeAttribute("aria-busy");
+      taskPanel.inert = false;
+      if (focused && document.activeElement === document.body) focused.focus({ preventScroll: true });
+    }
+  }
+}
+
+for (const button of document.querySelectorAll(".task-kinds button")) {
+  button.addEventListener("click", () => {
+    taskKind = button.dataset.kind;
+    loadTasks();
   });
-  renderList("delivery-list", state.deliveries, "暂无邮件投递任务。", (delivery) => {
-    const { entry, actions } = item(delivery.email, [
-      `视频 #${delivery.video_id} · 已尝试 ${delivery.attempts} 次`,
-    ], delivery);
-    retryButton("deliveries", delivery, actions);
-    return entry;
+}
+for (const button of taskPanel.querySelectorAll("[data-filter]")) {
+  button.addEventListener("click", () => {
+    taskViews[taskKind] = { status: button.dataset.filter, page: 1 };
+    loadTasks();
+  });
+}
+for (const button of taskPanel.querySelectorAll("[data-step]")) {
+  button.addEventListener("click", () => {
+    taskViews[taskKind].page += Number(button.dataset.step);
+    loadTasks(true);
   });
 }
 
 function renderOverview() {
   const metricNodes = Object.entries(metrics).map(([key, name]) => {
-    const metric = element("div", null, "metric");
-    metric.append(element("p", name, "muted"), element("strong", state.status.counts?.[key] ?? 0));
+    const failed = key === "failed";
+    const metric = element(failed ? "button" : "div", null, "metric");
+    metric.append(element("span", name, "muted"), element("strong", state.status.counts?.[key] ?? 0));
+    if (failed) {
+      metric.type = "button";
+      metric.addEventListener("click", () => {
+        taskKind = "videos";
+        taskViews.videos = { status: "failed", page: 1 };
+        const tab = byId("tab-tasks");
+        selectTab(tab);
+        tab.focus();
+      });
+    }
     return metric;
   });
   byId("metrics").replaceChildren(...metricNodes);
@@ -301,7 +381,7 @@ function renderOverview() {
 
 async function loadState() {
   const ticket = ++loadState.generation;
-  const next = await request("/api/admin/state");
+  const next = await request("/api/admin/state?include_tasks=false");
   if (ticket !== loadState.generation) return;
   const firstLoad = !state;
   const selected = checkedAuthors();
@@ -312,7 +392,7 @@ async function loadState() {
   renderSubscriptionOptions(selected);
   renderSubscribers();
   renderModels();
-  renderTasks();
+  if (!byId("tasks").hidden) loadTasks();
   if (firstLoad) Object.keys(configuration).forEach(applySettings);
   logoutButton.disabled = false;
   document.dispatchEvent(new Event("admin-ready"));
@@ -413,6 +493,7 @@ function selectTab(tab) {
     current.tabIndex = active ? 0 : -1;
     byId(current.getAttribute("aria-controls")).hidden = !active;
   }
+  if (tab.id === "tab-tasks") loadTasks();
 }
 
 for (const tab of tabs) {
