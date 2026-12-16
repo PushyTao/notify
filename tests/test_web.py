@@ -15,6 +15,44 @@ def login(client):
     return {'X-CSRF-Token': response.json()['csrf']}
 
 
+def test_task_filters_cover_history_and_follow_retries(client):
+    url = '/api/admin/tasks/videos'
+    assert client.get(url).status_code == 401
+    headers = login(client)
+    with client.app.state.store.connect() as db:
+        db.execute("INSERT INTO authors(name,source_id,created_at) VALUES('甲','a',1)")
+        db.execute("INSERT INTO subscribers(email) VALUES('one@example.com')")
+        db.executemany("""INSERT INTO videos(video_id,author_id,author_name,published_at,title,url,media_url,status)
+                          VALUES(?,1,'甲',100,'标题','','private',?)""",
+                       [(str(i), 'failed' if i <= 21 else 'complete') for i in range(1, 223)])
+        db.executemany("""INSERT INTO deliveries(video_id,subscriber_id,email,status)
+                          VALUES(?,1,'one@example.com',?)""",
+                       [(i, s) for i, s in enumerate(['failed', 'retry', 'grouped'] + ['sent'] * 201, 1)])
+
+    assert 'videos' not in client.get('/api/admin/state?include_tasks=false').json()
+    assert client.get(url).json()['items'][0]['id'] == 222
+    failed = client.get(url + '?status=failed').json()
+    assert failed['counts']['failed'] == 21 and failed['counts']['all'] == 222
+    assert [v['id'] for v in failed['items']] == list(range(21, 1, -1))
+    assert 'media_url' not in failed['items'][0]
+    last = client.get(url + '?status=failed&page=2').json()
+    assert last['pages'] == 2 and [v['id'] for v in last['items']] == [1]
+    assert client.post('/api/admin/videos/1/retry', headers=headers).is_success
+    updated = client.get(url + '?status=failed&page=2').json()
+    assert updated['page'] == 1 and updated['counts']['failed'] == 20
+    assert updated['counts']['pending'] == 1
+
+    mail = '/api/admin/tasks/deliveries'
+    result = client.get(mail + '?status=failed').json()
+    assert [row['id'] for row in result['items']] == [1]
+    assert result['counts']['grouped'] == result['counts']['retry'] == 1
+    assert result['counts']['sent'] == 201
+    assert client.post('/api/admin/deliveries/1/retry', headers=headers).is_success
+    assert client.get(mail + '?status=failed').json()['items'] == []
+    for path in [url + '?page=0', url + '?status=sent', mail + '?status=complete', '/api/admin/tasks/auth']:
+        assert client.get(path).status_code == 422
+
+
 def test_manual_retry_refreshes_old_signed_url_before_first_download(client):
     headers = login(client)
     store = client.app.state.store

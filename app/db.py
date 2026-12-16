@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
  next_run REAL NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', lease_owner TEXT, lease_until REAL NOT NULL DEFAULT 0,
  UNIQUE(video_id, subscriber_id)
 );
+CREATE INDEX IF NOT EXISTS delivery_order ON deliveries(status, id DESC);
 CREATE TABLE IF NOT EXISTS runtime (key TEXT PRIMARY KEY, value REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS dtk_requests (
  request_key TEXT PRIMARY KEY, task_id TEXT, started REAL NOT NULL

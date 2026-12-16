@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 import hmac
 import hashlib
@@ -8,7 +9,7 @@ import secrets
 import sqlite3
 import time
 
-from fastapi import FastAPI, Request, HTTPException, Depends
+from fastapi import FastAPI, Request, HTTPException, Depends, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +24,13 @@ from app.schemas import Author, Subscriber, ModelConfig, Login, PasswordChange, 
 from app.security import hash_password, verify_password, token_hash, safe_error
 
 ROOT = Path(__file__).parent
+TASK_PAGE_SIZE = 20
+TASK_LISTS = {
+    'videos': ('SELECT id,video_id,author_name,published_at,title,status,attempts,error FROM videos',
+               'ORDER BY published_at DESC,id DESC', ('complete',)),
+    'deliveries': ('SELECT id,video_id,email,status,attempts,error FROM deliveries',
+                   'ORDER BY id DESC', ('sent', 'grouped')),
+}
 
 
 def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie=None):
@@ -197,8 +205,27 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
         response.delete_cookie('notify_session')
         return response
 
+    @app.get('/api/admin/tasks/{kind}', dependencies=[Depends(admin)])
+    def task_list(kind: Literal['videos', 'deliveries'], status: str = 'all', page: int = Query(1, ge=1)):
+        select, order, specific = TASK_LISTS[kind]
+        counts = dict.fromkeys(('failed', 'retry', 'processing', 'pending', *specific, 'cancelled'), 0)
+        if status != 'all' and status not in counts:
+            raise HTTPException(422, '任务状态无效')
+        with store.connect() as db:
+            # 使用同一读快照，避免后台更新状态时数量和列表不一致。
+            db.execute('BEGIN')
+            counts.update(db.execute(f'SELECT status,COUNT(*) FROM {kind} GROUP BY status'))
+            counts['all'] = sum(counts.values())
+            pages = max(1, (counts[status] + TASK_PAGE_SIZE - 1) // TASK_PAGE_SIZE)
+            page = min(page, pages)
+            where = '' if status == 'all' else 'WHERE status=?'
+            params = [] if status == 'all' else [status]
+            rows = db.execute(f'{select} {where} {order} LIMIT ? OFFSET ?',
+                              (*params, TASK_PAGE_SIZE, (page - 1) * TASK_PAGE_SIZE))
+            return {'items': [dict(row) for row in rows], 'counts': counts, 'page': page, 'pages': pages}
+
     @app.get('/api/admin/state')
-    def state(found=Depends(admin)):
+    def state(found=Depends(admin), include_tasks: bool = True):
         models = store.all('SELECT * FROM models ORDER BY id')
         for model in models:
             model['api_key_set'] = bool(model.pop('api_key'))
@@ -212,10 +239,10 @@ def create_app(db_path=None, secret_key=None, admin_password=None, secure_cookie
                   'videos':store.one('SELECT COUNT(*) n FROM videos')['n']}
         counts['pending'] = store.one("SELECT COUNT(*) n FROM videos WHERE status IN ('pending','retry','processing')")['n']
         counts['failed'] = store.one("SELECT COUNT(*) n FROM videos WHERE status='failed'")['n']
-        return {'csrf':found['csrf'],'authors':authors,
+        tasks = {kind: store.all(f'{select} {order} LIMIT 200')
+                 for kind, (select, order, _) in TASK_LISTS.items()} if include_tasks else {}
+        return {'csrf':found['csrf'],'authors':authors, **tasks,
                 'subscribers':subscribers,'models':models,'settings':settings.public(),'default_prompt':DEFAULT_PROMPT,
-                'videos':store.all('SELECT id,video_id,author_name,published_at,title,status,attempts,error FROM videos ORDER BY published_at DESC,id DESC LIMIT 200'),
-                'deliveries':store.all('SELECT id,video_id,email,status,attempts,error FROM deliveries ORDER BY id DESC LIMIT 200'),
                 'status':{'worker_heartbeat':heartbeat['value'] if heartbeat else None,'counts':counts}}
 
     @app.post('/api/admin/authors', dependencies=[Depends(admin)])
