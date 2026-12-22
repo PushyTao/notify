@@ -189,6 +189,34 @@ def test_refresh_generic_uses_the_same_video_id(monkeypatch, adapters):
     assert adapters.refresh_media(original, AUTHOR, COLLECTOR) == 'https://media.example/new'
 
 
+@pytest.mark.parametrize('source', ['task', 'http', 'envelope'])
+def test_dtk_version_error_is_actionable_and_private(monkeypatch, adapters, source):
+    error = {'code': 'INVALID_PARAM', 'retryable': False, 'message': 'private',
+             'details': {'browser_family': 'chrome', 'browser_major': 159,
+                         'profile': 'Chrome154', 'drift': 5, 'cookie': 'private'}}
+
+    def handler(request):
+        if source != 'task':
+            return httpx.Response(400 if source == 'http' else 200, json={'success': False, 'error': error})
+        if request.url.path.endswith('/posts'):
+            return httpx.Response(202, json={'success': True, 'data': {'task_id': IDENTITY}})
+        return httpx.Response(200, json={'success': True, 'data': {'state': 'failed', 'error': error}})
+
+    mock_http(monkeypatch, adapters, handler)
+    with pytest.raises(adapters.IntegrationError) as exc:
+        adapters.fetch_posts({**AUTHOR, 'provider': 'self_hosted'}, {'base_url': 'http://dtk:8000'})
+    assert exc.value.code == 'INVALID_PARAM'
+    assert 'Chrome 159' in str(exc.value) and '154' in str(exc.value)
+    assert 'private' not in str(exc.value)
+
+
+def test_dtk_other_invalid_param_does_not_expose_details(adapters):
+    error = {'code': 'INVALID_PARAM', 'details': {'profile': 'private', 'field': 'private'}}
+    with pytest.raises(adapters.IntegrationError, match='参数') as exc:
+        adapters._dtk_data({'success': False, 'error': error})
+    assert 'private' not in str(exc.value) and '浏览器' not in str(exc.value)
+
+
 def test_cookie_import_stores_signed_in_jar_upstream_only(monkeypatch, adapters):
     operations = []
 

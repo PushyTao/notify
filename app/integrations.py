@@ -65,6 +65,7 @@ SUMMARY_CHARS = 6000
 SUMMARY_CHUNKS = 32
 _DNS_SLOTS = BoundedSemaphore(4)
 _DTK_ERRORS = {
+    'INVALID_PARAM': 'DTK 请求参数无效，请查看对应任务的错误详情',
     'IDENTITY_LOGIN_REQUIRED': 'DTK 需要有效的抖音登录 Cookie',
     'IDENTITY_POOL_EXHAUSTED': 'DTK 没有可用身份，请检查抖音登录 Cookie',
     'UPSTREAM_RISK_CONTROL': '抖音拒绝采集请求，请在 DTK 检查登录状态和采集服务状态',
@@ -80,6 +81,24 @@ def _object(value):
 
 def _text(value):
     return value.strip() if isinstance(value, str) else ''
+
+
+def _dtk_error(error, fallback):
+    error = _object(error)
+    code = _text(error.get('code')) or None
+    message = _DTK_ERRORS.get(code, fallback)
+    if code == 'INVALID_PARAM':
+        details = _object(error.get('details'))
+        family = _text(details.get('browser_family'))
+        major = details.get('browser_major')
+        profile = _text(details.get('profile'))
+        # 上游错误可能包含凭据，只显示已知浏览器和校验过的版本号。
+        match = re.fullmatch(r'(Chrome|Firefox|Safari)([0-9]{1,4})(?:_[0-9]{1,3})*', profile)
+        if (match and match[1].lower() == family and type(major) is int and 0 < major <= 9999
+                and major - int(match[2]) == details.get('drift') and major > int(match[2])):
+            message = (f'DTK 不支持当前身份的 {match[1]} {major}，最接近的浏览器配置为 {profile}。'
+                       '请使用兼容的浏览器重新登录并导入，或升级到支持该版本的采集服务')
+    return IntegrationError(message, code=code)
 
 
 def _web_url(value, subject):
@@ -151,8 +170,7 @@ def _json_request(method, url, label, *, timeout=HTTP_SECONDS, dtk=False, **kwar
                     code = _object(payload.get('error')).get('code')
                     if status == 404 and code == 'TASK_NOT_FOUND':
                         raise _DtkTaskMissing('DTK 任务不存在或结果已过期')
-                    summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-                    raise IntegrationError(summary or f'{label}返回 HTTP {status}', code=code)
+                    raise _dtk_error(payload.get('error'), f'{label}返回 HTTP {status}')
                 return status, payload
     except httpx.TimeoutException:
         raise IntegrationError(f'{label}连接或响应超时') from None
@@ -162,9 +180,7 @@ def _json_request(method, url, label, *, timeout=HTTP_SECONDS, dtk=False, **kwar
 
 def _dtk_data(payload):
     if payload.get('success') is not True or payload.get('error') is not None or not isinstance(payload.get('data'), dict):
-        code = _object(payload.get('error')).get('code')
-        message = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-        raise IntegrationError(message or 'DTK 未返回有效采集结果', code=code)
+        raise _dtk_error(payload.get('error'), 'DTK 未返回有效采集结果')
     return payload['data']
 
 
@@ -247,9 +263,7 @@ def _dtk_request(settings, route, params, headers):
             return _object(task.get('data')), _object(task.get('result_meta'))
         if state == 'failed':
             request.finish()
-            code = _object(task.get('error')).get('code')
-            summary = _DTK_ERRORS.get(code) if isinstance(code, str) else None
-            raise IntegrationError(summary or 'DTK 采集任务未成功', code=code)
+            raise _dtk_error(task.get('error'), 'DTK 采集任务未成功')
         if state not in ('queued', 'running'):
             raise DtkTaskPending('DTK 采集任务状态未知')
         sleep(max(0, min(interval, deadline - monotonic())))
