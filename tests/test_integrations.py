@@ -217,6 +217,39 @@ def test_dtk_other_invalid_param_does_not_expose_details(adapters):
     assert 'private' not in str(exc.value) and '浏览器' not in str(exc.value)
 
 
+@pytest.mark.parametrize('major,rpc_major,available,blocked', [
+    (159, None, True, True), (158, None, True, False),
+    (159, 154, True, False), (159, None, False, False),
+])
+def test_cookie_profile_checked_before_creating_identity(monkeypatch, adapters, major, rpc_major, available, blocked):
+    stored = []
+
+    def handler(request):
+        if request.url.path == '/api/v1/system/status':
+            assert request.method == 'GET' and not request.content and 'cookie' not in request.headers
+            if not available:
+                return httpx.Response(403, json={'success': False, 'error': {'code': 'FORBIDDEN_SCOPE'}})
+            rpc = {'chromium_major': rpc_major, 'wreq_profile_major': 154}
+            return httpx.Response(200, json={'success': True, 'data': {
+                'version': '5.1.10', 'components': {'browser_rpc': rpc}}})
+        preview = json.loads(request.content).get('dry_run')
+        if not preview:
+            stored.append(IDENTITY)
+        report = {'authenticated': True, 'usable': True, 'browser_family': 'chrome', 'browser_major': major}
+        return httpx.Response(200 if preview else 201, json={'success': True, 'data': {
+            'stored': not preview, 'identity_id': IDENTITY, 'report': report}})
+
+    mock_http(monkeypatch, adapters, handler)
+    settings = {'base_url': 'http://dtk:8000', 'api_key': 'dtk-key',
+                'cookie': 'sessionid=private', 'user_agent': f'Chrome/{major}.0.0.0'}
+    if blocked:
+        with pytest.raises(adapters.IntegrationError, match='Chrome 159.*154'):
+            adapters.import_cookie(settings)
+        assert not stored
+    else:
+        assert adapters.import_cookie(settings) == IDENTITY
+
+
 def test_cookie_import_stores_signed_in_jar_upstream_only(monkeypatch, adapters):
     operations = []
 

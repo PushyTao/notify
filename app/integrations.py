@@ -191,6 +191,27 @@ def _uuid(value, label):
         raise IntegrationError(f'{label}无效') from None
 
 
+def _check_dtk_chrome_profile(base, headers, report):
+    major = report.get('browser_major')
+    if report.get('browser_family') != 'chrome' or type(major) is not int or not 0 < major <= 9999:
+        return
+    try:
+        url = _endpoint(base, '/api/v1/system/status', 'DTK 地址')
+        _, payload = _json_request('GET', url, 'DTK 系统信息', dtk=True, headers=headers, timeout=4)
+        status = _dtk_data(payload)
+    except IntegrationError:
+        # 系统信息可能需要额外权限，不阻断原有导入流程。
+        return
+    # 已核对的 DTK 版本仅在没有 Chromium 主版本时返回最高 Chrome 配置。
+    rpc = _object(_object(status.get('components')).get('browser_rpc'))
+    highest = rpc.get('wreq_profile_major')
+    if rpc.get('chromium_major') is not None or type(highest) is not int or highest <= 0:
+        return
+    if re.fullmatch(r'v?5\.(?:1\.1[0-3]|2\.0)', _text(status.get('version'))) and major - highest > 4:
+        raise IntegrationError(f'当前身份为 Chrome {major}，DTK 最高支持的配置为 Chrome {highest}，'
+                               '相差超过 4 个主版本。请使用兼容的浏览器重新登录并导入。原采集身份未变更')
+
+
 def import_cookie(settings):
     """Import into DTK once; retain only the upstream identity UUID."""
     cookie = _text(settings.get('cookie'))
@@ -212,6 +233,7 @@ def import_cookie(settings):
     report = _object(_dtk_data(preview).get('report'))
     if report.get('authenticated') is not True or report.get('usable') is not True:
         raise IntegrationError('Cookie 未包含可用的抖音登录会话，请检查 Cookie 和 User-Agent')
+    _check_dtk_chrome_profile(settings['base_url'], headers, report)
     status, result = _json_request('POST', endpoint, 'DTK Cookie 导入', dtk=True, headers=headers, json=body)
     data = _dtk_data(result)
     if status != 201 or data.get('stored') is not True:
